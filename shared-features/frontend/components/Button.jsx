@@ -47,7 +47,11 @@ function Button({
           aria-hidden="true"
         />
       )}
-      <span className={loading ? 'invisible' : undefined}>{children}</span>
+      <span
+        className={`${loading ? 'invisible' : ''} inline-flex items-center justify-center gap-2`}
+      >
+        {children}
+      </span>
     </>
   )
 

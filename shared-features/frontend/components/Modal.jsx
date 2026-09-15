@@ -1,9 +1,10 @@
+import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 
 function Modal({ isOpen, title, onClose, children }) {
   if (!isOpen) return null
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-60 grid animate-fade-in place-items-center bg-black/60 p-4"
       role="presentation"
@@ -28,7 +29,8 @@ function Modal({ isOpen, title, onClose, children }) {
         </div>
         <div className="p-5">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
