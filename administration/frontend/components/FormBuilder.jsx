@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Check, Eye, FileCheck, Layers, Plus, Save, Trash2, Upload, X } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import Button from '../../../shared-features/frontend/components/Button.jsx'
 import Modal from '../../../shared-features/frontend/components/Modal.jsx'
 import useMediaQuery from '../../../shared-features/frontend/hooks/useMediaQuery.js'
@@ -102,12 +102,36 @@ function StaticFieldControl({ field }) {
 
 const PALETTE_FIRST_ITEM = { type: 'text', label: 'Single line' }
 
-/** Barebones form builder page (Fields tab) with read-only preview & simulated save. */
+/** Empty editable form used when the admin is creating a new form. */
+function createEmptyForm() {
+  return {
+    id: null,
+    form_key: '',
+    name: '',
+    description: '',
+    form_type: 'Workshop',
+    owner_id: 'user_demo',
+    owner_name: 'Demo Admin',
+    owner_email: 'admin@austrc.org',
+    status: 'DRAFT',
+    settings: {
+      allow_multiple_submissions: false,
+      require_auth: false,
+      confirmation_message: 'Thank you for applying. We will reach out to you soon.',
+      steps: ['General Information'],
+    },
+    fields: [],
+  }
+}
+
+/** Fully-immersive form builder page with read-only preview & simulated save. */
 function FormBuilder() {
   const navigate = useNavigate()
+  const { formId } = useParams()
+  const isCreate = formId === 'new'
   const isDesktop = useMediaQuery('(min-width: 1024px)')
 
-  const [form, setForm] = useState(() => createMockForm())
+  const [form, setForm] = useState(() => (isCreate ? createEmptyForm() : createMockForm()))
   const [activeTab, setActiveTab] = useState('fields')
   const [activeStepIndex, setActiveStepIndex] = useState(0)
   const [selectedFieldId, setSelectedFieldId] = useState(null)
@@ -310,7 +334,9 @@ function FormBuilder() {
               Form Builder
             </h1>
             <p className="truncate text-[11px] leading-none text-subtle">
-              Add and customize dynamic form fields for your needs
+              {isCreate
+                ? 'Drafting a new dynamic form — add fields and configure sections'
+                : 'Add and customize dynamic form fields for your needs'}
             </p>
           </div>
         </div>
@@ -353,7 +379,7 @@ function FormBuilder() {
             className="text-xs bg-gradient-to-r from-brand-700 to-brand-500 text-white shadow-sm shadow-brand-700/30"
           >
             <Save className="size-3.5" aria-hidden="true" />
-            <span>Save form</span>
+            <span>{isCreate ? 'Create form' : 'Save form'}</span>
           </Button>
         </div>
       </header>
