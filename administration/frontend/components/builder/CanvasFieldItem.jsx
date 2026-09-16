@@ -136,7 +136,7 @@ function CanvasFieldItem({
         isDragOver
           ? 'border-brand-500/70 bg-brand-500/5'
           : isSelected
-            ? 'border-edge bg-surface-2 hover:bg-surface-hover'
+            ? 'border-l-2 border-l-brand-500 border-edge bg-surface-2 hover:bg-surface-hover shadow-glow'
             : 'border-edge bg-canvas hover:border-edge-strong hover:bg-surface-1',
       )}
     >

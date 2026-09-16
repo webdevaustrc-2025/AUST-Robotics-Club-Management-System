@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Eye, FileCheck, Layers, Plus, Save, Trash2, X } from 'lucide-react'
+import { Check, Eye, FileCheck, Layers, Plus, Save, Trash2, Upload, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import Button from '../../../shared-features/frontend/components/Button.jsx'
 import Modal from '../../../shared-features/frontend/components/Modal.jsx'
@@ -18,35 +18,41 @@ const TABS = [
 
 const TAB_BUTTON = (active) =>
   cn(
-    'h-7 px-3 rounded-[3px] text-xs font-medium transition-colors duration-base ease-standard',
-    active ? 'bg-brand-700 text-white shadow-sm' : 'text-subtle hover:text-muted',
+    'h-7 px-3 rounded-[3px] text-xs font-medium transition-all duration-base ease-standard',
+    active ? 'bg-gradient-to-r from-brand-700 to-brand-500 text-white shadow-sm shadow-brand-700/30' : 'text-subtle hover:text-muted',
   )
 
 /** Minimal read-only control used by the applicant preview modal. */
 function StaticFieldControl({ field }) {
   const inputCls =
-    'h-9 w-full rounded-[3px] border border-edge-strong bg-surface-2 px-3 text-xs text-subtle'
+    'h-11 w-full rounded-[3px] border border-edge-strong bg-surface-2 px-3.5 text-sm text-ink placeholder:text-subtle transition-colors duration-base ease-standard read-only:cursor-default'
 
   switch (field.field_type) {
     case 'text':
     case 'number':
     case 'date':
-      return <input type={field.field_type} disabled className={cn(inputCls, 'cursor-not-allowed')} placeholder={field.placeholder} />
+      return <input type={field.field_type} readOnly tabIndex={-1} className={inputCls} placeholder={field.placeholder} />
     case 'textarea':
       return (
         <textarea
-          disabled
-          rows={3}
-          className="w-full cursor-not-allowed rounded-[3px] border border-edge-strong bg-surface-2 p-3 text-xs text-subtle"
+          readOnly
+          tabIndex={-1}
+          rows={4}
+          className="w-full rounded-[3px] border border-edge-strong bg-surface-2 p-3.5 text-sm text-ink placeholder:text-subtle"
           placeholder={field.placeholder}
         />
       )
     case 'select':
       return (
-        <select disabled className={cn(inputCls, 'cursor-not-allowed')} defaultValue="">
+        <select
+          readOnly
+          tabIndex={-1}
+          className={cn(inputCls, 'appearance-none pr-9 text-muted')}
+          defaultValue=""
+        >
           <option disabled>{field.placeholder || 'Select an option...'}</option>
           {(field.options || []).map((opt) => (
-            <option key={opt.id} value={opt.value}>
+            <option key={opt.id} value={opt.value} className="bg-surface-2 text-ink">
               {opt.label}
             </option>
           ))}
@@ -54,19 +60,22 @@ function StaticFieldControl({ field }) {
       )
     case 'checkbox':
       return (
-        <label className="flex items-center gap-2 text-xs text-muted">
-          <input type="checkbox" disabled />
+        <label className="flex cursor-default items-center gap-3 rounded-[3px] border border-edge bg-surface-2 px-3.5 py-3 text-sm text-muted">
+          <span className="grid size-4.5 shrink-0 place-items-center rounded-[3px] border border-edge-strong bg-surface-3">
+            <Check className="size-3 text-transparent" aria-hidden="true" />
+          </span>
           {field.placeholder || 'I confirm and agree to this condition'}
         </label>
       )
     case 'multi-select':
       return (
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-2">
           {(field.options || []).map((opt) => (
             <span
               key={opt.id}
-              className="rounded-[3px] border border-brand-500/40 bg-brand-500/10 px-2.5 py-1 text-xs text-brand-300"
+              className="inline-flex items-center gap-1.5 rounded-[3px] border border-brand-500/40 bg-brand-500/10 px-3 py-1.5 text-xs text-brand-300"
             >
+              <Check className="size-3" aria-hidden="true" />
               {opt.label}
             </span>
           ))}
@@ -74,10 +83,15 @@ function StaticFieldControl({ field }) {
       )
     case 'file':
       return (
-        <div className="flex flex-col items-center rounded-[3px] border border-dashed border-edge-strong bg-surface-2/40 p-4 text-center">
-          <p className="text-xs text-subtle">{field.placeholder || 'File upload area'}</p>
-          <p className="mt-1 text-[10px] text-faint">
-            {field.validation_rule?.allowed_file_types?.join(', ') || 'PDF, DOCX, PNG'}
+        <div className="flex flex-col items-center justify-center rounded-[3px] border border-dashed border-edge-strong bg-surface-2/60 p-6 text-center">
+          <Upload className="mb-2 size-5 text-brand-400" aria-hidden="true" />
+          <p className="text-sm font-medium text-muted">
+            {field.placeholder || 'Drag and drop file here, or browse from computer'}
+          </p>
+          <p className="mt-1 text-xs text-faint">
+            Supports{' '}
+            {field.validation_rule?.allowed_file_types?.join(', ') || 'PDF, DOCX, PNG'} · Max{' '}
+            {field.validation_rule?.max_file_size_mb || 10}MB
           </p>
         </div>
       )
@@ -336,7 +350,7 @@ function FormBuilder() {
             size="sm"
             onClick={handleSave}
             loading={saving}
-            className="text-xs bg-brand-700 from-transparent to-transparent text-white shadow-sm"
+            className="text-xs bg-gradient-to-r from-brand-700 to-brand-500 text-white shadow-sm shadow-brand-700/30"
           >
             <Save className="size-3.5" aria-hidden="true" />
             <span>Save form</span>
@@ -369,9 +383,9 @@ function FormBuilder() {
                         }}
                         aria-current={isCurrent ? 'step' : undefined}
                         className={cn(
-                          'group flex shrink-0 cursor-pointer items-center gap-2 rounded-[3px] px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors duration-base ease-standard',
+                          'group flex shrink-0 cursor-pointer items-center gap-2 rounded-[3px] px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-all duration-base ease-standard',
                           isCurrent
-                            ? 'bg-brand-700 text-white shadow-sm'
+                            ? 'bg-gradient-to-r from-brand-700 to-brand-500 text-white shadow-sm shadow-brand-700/30'
                             : 'text-subtle hover:bg-surface-hover hover:text-muted',
                         )}
                       >
@@ -632,22 +646,31 @@ function FormBuilder() {
         isOpen={previewOpen}
         onClose={() => setPreviewOpen(false)}
         title={`Live Applicant Preview — ${form.name}`}
+        size="lg"
       >
-        <div className="space-y-6">
+        <div className="space-y-8">
           {steps.map((stepName, idx) => {
             const stepFields = fields
               .filter((f) => (f.step_index ?? 0) === idx && f.status === 'ACTIVE')
               .sort((a, b) => a.sort_order - b.sort_order)
             if (stepFields.length === 0) return null
             return (
-              <section key={idx}>
-                <h3 className="mb-3 font-mono text-xs font-bold uppercase tracking-[0.12em] text-subtle">
-                  Step {idx + 1} — {stepName}
-                </h3>
-                <div className="space-y-3">
+              <section key={idx} className={cn('border-b border-edge-subtle pb-8', idx === 0 ? 'pt-1' : '')}>
+                <div className="mb-5 flex items-center gap-3">
+                  <span className="grid size-7 shrink-0 place-items-center rounded-full bg-gradient-to-br from-brand-500 to-brand-700 font-display text-xs font-bold text-white shadow-md shadow-brand-700/40">
+                    {idx + 1}
+                  </span>
+                  <div>
+                    <h3 className="font-display text-sm font-bold text-ink">
+                      Step {idx + 1} — {stepName}
+                    </h3>
+                    <p className="text-[11px] leading-none text-subtle">{stepFields.length} question{stepFields.length !== 1 ? 's' : ''}</p>
+                  </div>
+                </div>
+                <div className="space-y-5">
                   {stepFields.map((field) => (
                     <div key={field.id}>
-                      <label className="mb-1 block text-xs font-medium text-ink">
+                      <label className="mb-1.5 block text-sm font-medium text-muted">
                         {field.label}
                         {field.required_flag && <span className="ml-1 text-danger">*</span>}
                       </label>
@@ -658,10 +681,13 @@ function FormBuilder() {
               </section>
             )
           })}
-          <div className="flex justify-end border-t border-edge-subtle pt-4">
-            <Button variant="primary" size="sm" disabled>
+          <div className="space-y-3 pt-1">
+            <Button variant="primary" size="lg" block disabled className="text-sm">
               Submit application
             </Button>
+            <p className="text-center text-[11px] text-faint">
+              This is a live preview of what applicants will see.
+            </p>
           </div>
         </div>
       </Modal>
