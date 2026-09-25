@@ -9,7 +9,7 @@ const VARIANTS = {
 function Badge({ variant = 'neutral', dot = false, pulse = false, children, className = '' }) {
   return (
     <span
-      className={`inline-flex items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1 font-mono text-xs uppercase tracking-[0.08em] ${VARIANTS[variant]} ${className}`}
+      className={`inline-flex items-center gap-2 whitespace-nowrap rounded-sm border px-3 py-1 font-mono text-xs uppercase tracking-[0.08em] ${VARIANTS[variant]} ${className}`}
     >
       {dot && (
         <span
