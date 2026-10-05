@@ -1,4 +1,5 @@
-import { Compass } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { ArrowRight, Compass } from 'lucide-react'
 import Badge from './Badge.jsx'
 import Reveal from './Reveal.jsx'
 
@@ -6,6 +7,10 @@ import Reveal from './Reveal.jsx'
  * Module-neutral "foundation ready" scaffold page.
  * Event and Administration each supply their own copy and feature list;
  * no business logic lives here.
+ *
+ * A feature entry becomes a router link when it supplies `to`, so a module can
+ * point a card at the page that implements it. Entries without `to` stay inert
+ * placeholders.
  */
 function ModulePlaceholder({ eyebrow, title, lead, status, features = [], sourcePath, handover }) {
   return (
@@ -30,7 +35,9 @@ function ModulePlaceholder({ eyebrow, title, lead, status, features = [], source
       <section className="mt-10">
         <h2 className="mb-2 text-xl">Planned capabilities</h2>
         <p className="mb-6 text-sm text-subtle">
-          Visual placeholders only — no functionality is implemented at this stage.
+          {features.some((feature) => feature.to)
+            ? 'Open an available capability, or pick up an unimplemented one below.'
+            : 'Visual placeholders only — no functionality is implemented at this stage.'}
         </p>
 
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -39,7 +46,11 @@ function ModulePlaceholder({ eyebrow, title, lead, status, features = [], source
               as="li"
               key={feature.name}
               delay={index * 40}
-              className="flex flex-col gap-3 rounded-md border border-edge-subtle bg-surface-1 p-5 hover:border-edge hover:bg-surface-2"
+              className={`group flex flex-col gap-3 rounded-md border p-5 ${
+                feature.to
+                  ? 'border-edge-subtle bg-surface-1 transition duration-base ease-standard hover:border-edge hover:bg-surface-2 focus-visible:border-brand-400'
+                  : 'border-edge-subtle bg-surface-1 hover:border-edge hover:bg-surface-2'
+              }`}
             >
               <span
                 className="grid size-10 place-items-center rounded-sm bg-brand-500/10 text-brand-400"
@@ -49,9 +60,27 @@ function ModulePlaceholder({ eyebrow, title, lead, status, features = [], source
               </span>
               <h3 className="text-[1.0625rem]">{feature.name}</h3>
               <p className="text-sm text-subtle">{feature.hint}</p>
-              <span className="mt-auto border-t border-edge-subtle pt-3 font-mono text-xs uppercase tracking-[0.1em] text-faint">
-                Not implemented
-              </span>
+              {feature.to ? (
+                <span className="mt-auto inline-flex items-center gap-2 border-t border-edge-subtle pt-3 text-sm font-medium text-brand-400">
+                  Open
+                  <ArrowRight
+                    size={15}
+                    strokeWidth={2}
+                    aria-hidden="true"
+                    className="transition-transform duration-base ease-standard group-hover:translate-x-[3px] motion-reduce:group-hover:translate-x-0"
+                  />
+                </span>
+              ) : (
+                <span className="mt-auto border-t border-edge-subtle pt-3 font-mono text-xs uppercase tracking-[0.1em] text-faint">
+                  Not implemented
+                </span>
+              )}
+
+              {feature.to && (
+                <Link to={feature.to} className="absolute inset-0 rounded-md">
+                  <span className="sr-only">Open {feature.name}</span>
+                </Link>
+              )}
             </Reveal>
           ))}
         </ul>
