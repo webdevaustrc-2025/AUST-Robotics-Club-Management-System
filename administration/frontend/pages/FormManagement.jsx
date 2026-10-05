@@ -70,11 +70,15 @@ function FormManagement() {
     closing_time: '2026-07-31T23:59:00Z',
   })
 
-  // Dismiss context menu on external click
-  const menuRef = useRef(null)
+  // Anchor of the currently open dropdown. Only the open card attaches the ref,
+  // so it always resolves to the menu that is actually on screen. A single ref
+  // shared by every card would track whichever card mounted last, and the
+  // outside-click close would then unmount an open menu before its buttons
+  // received the click.
+  const openMenuRef = useRef(null)
   useEffect(() => {
     function handleClickOutside(event) {
-      if (menuRef.current && !menuRef.current.contains(event.target)) {
+      if (openMenuRef.current && !openMenuRef.current.contains(event.target)) {
         setActiveMenuId(null)
       }
     }
@@ -94,15 +98,22 @@ function FormManagement() {
   }, [])
 
   // The builder navigates here after a successful save, passing the
-  // confirmation through router state. Consume it once so a later reload or
-  // back-navigation does not replay the message.
+  // confirmation through router state. Adopt it during render (rather than in
+  // an effect) so the toast shows on the same paint as the route change.
   const incomingToast = location.state?.toast
-  useEffect(() => {
-    if (!incomingToast) return
+  const [consumedToast, setConsumedToast] = useState(null)
+  if (incomingToast && incomingToast !== consumedToast) {
+    setConsumedToast(incomingToast)
+    setToastMessage(incomingToast)
+  }
 
-    showToast(incomingToast)
+  // Drop the router state afterwards so back-navigation or a reload does not
+  // replay the message. No setState here, so it stays clear of the effect lint.
+  useEffect(() => {
+    if (!location.state?.toast) return
+
     navigate(location.pathname, { replace: true, state: null })
-  }, [incomingToast, location.pathname, navigate, showToast])
+  }, [location.state, location.pathname, navigate])
 
   const loadForms = useCallback(async () => {
     setLoading(true)
@@ -521,7 +532,10 @@ function FormManagement() {
                       </Badge>
 
                       {/* Dropdown Menu Trigger */}
-                      <div className="relative" ref={menuRef}>
+                      <div
+                        className="relative"
+                        ref={activeMenuId === form.id ? openMenuRef : undefined}
+                      >
                         <button
                           type="button"
                           onClick={() =>
