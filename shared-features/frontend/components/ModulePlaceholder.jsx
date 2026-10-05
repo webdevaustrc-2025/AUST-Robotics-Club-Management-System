@@ -48,7 +48,7 @@ function ModulePlaceholder({ eyebrow, title, lead, status, features = [], source
               delay={index * 40}
               className={`group flex flex-col gap-3 rounded-md border p-5 ${
                 feature.to
-                  ? 'border-edge-subtle bg-surface-1 transition duration-base ease-standard hover:border-edge hover:bg-surface-2 focus-visible:border-brand-400'
+                  ? 'relative border-edge-subtle bg-surface-1 transition duration-base ease-standard hover:border-edge hover:bg-surface-2 has-[a:focus-visible]:border-brand-400'
                   : 'border-edge-subtle bg-surface-1 hover:border-edge hover:bg-surface-2'
               }`}
             >
@@ -77,7 +77,10 @@ function ModulePlaceholder({ eyebrow, title, lead, status, features = [], source
               )}
 
               {feature.to && (
-                <Link to={feature.to} className="absolute inset-0 rounded-md">
+                <Link
+                  to={feature.to}
+                  className="absolute inset-0 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-400"
+                >
                   <span className="sr-only">Open {feature.name}</span>
                 </Link>
               )}

@@ -1,0 +1,42 @@
+import apiClient from '../../../shared-features/frontend/services/apiClient.js'
+
+const BASE = '/administration/forms'
+
+/**
+ * Administration form API calls.
+ * The backend owns validation and persistence; this layer only normalises
+ * request and response shapes for the Administration frontend.
+ */
+
+async function unwrap(promise) {
+  const { data } = await promise
+  return data
+}
+
+/** Reads the API error message out of the shared client error. */
+export function getErrorMessage(error) {
+  return error?.message || 'The request could not be completed.'
+}
+
+export const formService = {
+  list: () => unwrap(apiClient.get(BASE)),
+
+  get: (formKey) => unwrap(apiClient.get(`${BASE}/${encodeURIComponent(formKey)}`)),
+
+  create: (payload) => unwrap(apiClient.post(BASE, payload)),
+
+  updateMetadata: (formKey, payload) =>
+    unwrap(apiClient.put(`${BASE}/${encodeURIComponent(formKey)}`, payload)),
+
+  saveDefinition: (formKey, payload) =>
+    unwrap(apiClient.put(`${BASE}/${encodeURIComponent(formKey)}/definition`, payload)),
+
+  duplicate: (formKey) => unwrap(apiClient.post(`${BASE}/${encodeURIComponent(formKey)}/duplicate`)),
+
+  setStatuses: (formIds, status) =>
+    unwrap(apiClient.patch(`${BASE}/status`, { form_ids: formIds, status })),
+
+  remove: (formKey) => unwrap(apiClient.delete(`${BASE}/${encodeURIComponent(formKey)}`)),
+}
+
+export default formService

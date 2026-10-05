@@ -1,7 +1,7 @@
 import { Plus, Sliders, Trash2, X } from 'lucide-react'
 import Button from '../../../../shared-features/frontend/components/Button.jsx'
 import cn from '../../utils/cn.js'
-import { isChoiceType } from './mockForm.js'
+import { isChoiceType } from './formDefinition.js'
 import Switch from './Switch.jsx'
 
 const LABEL = 'mb-1 block text-[11px] font-semibold text-muted'

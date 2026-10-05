@@ -1,5 +1,26 @@
 const baseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api'
 
+/** Normalises the shared `{ error: { code, message, details } }` response shape. */
+async function toError(response) {
+  const body = await response.text()
+
+  try {
+    const parsed = JSON.parse(body)
+    const message = parsed?.error?.message
+    if (message) {
+      const error = new Error(message)
+      error.code = parsed.error.code
+      error.details = parsed.error.details
+      error.status = response.status
+      return error
+    }
+  } catch {
+    // Fall through to the raw body below.
+  }
+
+  return new Error(body || `Request failed with status ${response.status}`)
+}
+
 async function request(path, options = {}) {
   const response = await fetch(`${baseUrl}${path}`, {
     credentials: 'include',
@@ -8,8 +29,7 @@ async function request(path, options = {}) {
   })
 
   if (!response.ok) {
-    const message = await response.text()
-    throw new Error(message || `Request failed with status ${response.status}`)
+    throw await toError(response)
   }
 
   const contentType = response.headers.get('content-type')

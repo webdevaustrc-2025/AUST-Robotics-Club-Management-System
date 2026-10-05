@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   AlertTriangle,
   ArrowUpDown,
@@ -20,91 +20,12 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import Loader from '../../../shared-features/frontend/components/Loader.jsx'
 import Badge from '../../../shared-features/frontend/components/Badge.jsx'
 import Button from '../../../shared-features/frontend/components/Button.jsx'
 import Modal from '../../../shared-features/frontend/components/Modal.jsx'
+import formService, { getErrorMessage } from '../services/formService.js'
 import cn from '../utils/cn.js'
-
-const INITIAL_FORMS = [
-  {
-    id: 1,
-    form_key: 'recruitment-2026',
-    form_name: 'General Member Recruitment 2026',
-    form_type: 'Recruitment',
-    status: 'ACTIVE',
-    opening_time: '2026-01-05T09:00:00Z',
-    closing_time: '2026-06-30T23:59:00Z',
-    description: 'Single-track application for new official AUSTRC club members.',
-    response_count: 148,
-    field_count: 12,
-    created_at: '2026-01-02T10:00:00Z',
-  },
-  {
-    id: 2,
-    form_key: 'workshop-2026',
-    form_name: 'Robotics Workshop 2026',
-    form_type: 'Workshop',
-    status: 'ACTIVE',
-    opening_time: '2026-03-01T09:00:00Z',
-    closing_time: '2026-04-15T23:59:00Z',
-    description: 'Multi-step registration for the spring robotics workshop and hardware track.',
-    response_count: 87,
-    field_count: 9,
-    created_at: '2026-02-20T14:30:00Z',
-  },
-  {
-    id: 3,
-    form_key: 'bootcamp-2026',
-    form_name: 'Embedded Bootcamp 2026',
-    form_type: 'Bootcamp',
-    status: 'ACTIVE',
-    opening_time: '2026-05-10T09:00:00Z',
-    closing_time: '2026-06-01T23:59:00Z',
-    description: 'Hands-on embedded systems bootcamp with dedicated microcontroller hardware kit.',
-    response_count: 14,
-    field_count: 7,
-    created_at: '2026-04-15T08:00:00Z',
-  },
-  {
-    id: 4,
-    form_key: 'subexec-recruitment-2025',
-    form_name: 'Sub-Executive Recruitment 2025',
-    form_type: 'Recruitment',
-    status: 'CLOSED',
-    opening_time: '2025-09-01T09:00:00Z',
-    closing_time: '2025-10-01T23:59:00Z',
-    description: 'Open positions for the 2025–2026 executive panel and team sub-leads.',
-    response_count: 213,
-    field_count: 15,
-    created_at: '2025-08-25T11:00:00Z',
-  },
-  {
-    id: 5,
-    form_key: 'workshop-2025',
-    form_name: 'Robotics Workshop 2025',
-    form_type: 'Workshop',
-    status: 'CLOSED',
-    opening_time: '2025-03-10T09:00:00Z',
-    closing_time: '2025-04-05T23:59:00Z',
-    description: 'Spring robotics workshop cohort two covering micro-ROS and kinematics.',
-    response_count: 132,
-    field_count: 9,
-    created_at: '2025-03-01T09:00:00Z',
-  },
-  {
-    id: 6,
-    form_key: 'member-recruitment-2025',
-    form_name: 'General Member Recruitment 2025',
-    form_type: 'Recruitment',
-    status: 'CLOSED',
-    opening_time: '2025-01-10T09:00:00Z',
-    closing_time: '2025-04-30T23:59:00Z',
-    description: 'First cohort of the 2025 membership drive with multi-department intake.',
-    response_count: 301,
-    field_count: 11,
-    created_at: '2025-01-05T12:00:00Z',
-  },
-]
 
 const STATUS_FILTERS = [
   { key: 'ALL', label: 'All Forms' },
@@ -124,10 +45,14 @@ function formatDate(iso) {
 
 function FormManagement() {
   const navigate = useNavigate()
-  const [forms, setForms] = useState(INITIAL_FORMS)
+  const location = useLocation()
+  const [forms, setForms] = useState([])
   const [filter, setFilter] = useState('ALL')
   const [viewMode, setViewMode] = useState('grid') // 'grid' | 'list'
   const [selectedIds, setSelectedIds] = useState(new Set())
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(null)
+  const [submitting, setSubmitting] = useState(false)
 
   // Interactive UI modals & actions
   const [activeMenuId, setActiveMenuId] = useState(null)
@@ -166,6 +91,51 @@ function FormManagement() {
 
   const showToast = useCallback((msg) => {
     setToastMessage(msg)
+  }, [])
+
+  // The builder navigates here after a successful save, passing the
+  // confirmation through router state. Consume it once so a later reload or
+  // back-navigation does not replay the message.
+  const incomingToast = location.state?.toast
+  useEffect(() => {
+    if (!incomingToast) return
+
+    showToast(incomingToast)
+    navigate(location.pathname, { replace: true, state: null })
+  }, [incomingToast, location.pathname, navigate, showToast])
+
+  const loadForms = useCallback(async () => {
+    setLoading(true)
+    setLoadError(null)
+    try {
+      setForms(await formService.list())
+    } catch (error) {
+      setLoadError(getErrorMessage(error))
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  // Initial load. State updates happen after the request resolves so the effect
+  // itself never performs a synchronous render update.
+  useEffect(() => {
+    let cancelled = false
+
+    formService
+      .list()
+      .then((data) => {
+        if (!cancelled) setForms(data)
+      })
+      .catch((error) => {
+        if (!cancelled) setLoadError(getErrorMessage(error))
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   // Filtered forms
@@ -210,53 +180,60 @@ function FormManagement() {
   }
 
   // Action: Duplicate Form
-  const handleDuplicateForm = (form) => {
-    const newId = Math.max(...forms.map((f) => f.id), 0) + 1
-    const newKey = `${form.form_key}-copy-${Date.now().toString().slice(-4)}`
-    const duplicated = {
-      ...form,
-      id: newId,
-      form_key: newKey,
-      form_name: `${form.form_name} (Copy)`,
-      status: 'DRAFT',
-      response_count: 0,
-      created_at: new Date().toISOString(),
-    }
-    setForms((prev) => [duplicated, ...prev])
-    showToast(`Created duplicate draft "${duplicated.form_name}"`)
+  const handleDuplicateForm = async (form) => {
     setActiveMenuId(null)
+    try {
+      const copy = await formService.duplicate(form.form_key)
+      setForms((prev) => [copy, ...prev])
+      showToast(`Created duplicate draft "${copy.form_name}"`)
+    } catch (error) {
+      showToast(getErrorMessage(error))
+    }
   }
 
   // Action: Toggle Status
-  const handleToggleStatus = (form) => {
-    const nextStatus = form.status === 'ACTIVE' ? 'CLOSED' : 'ACTIVE'
-    setForms((prev) =>
-      prev.map((f) => (f.id === form.id ? { ...f, status: nextStatus } : f)),
-    )
-    showToast(`Form status changed to ${nextStatus}`)
+  const handleToggleStatus = async (form) => {
     setActiveMenuId(null)
+    const nextStatus = form.status === 'ACTIVE' ? 'CLOSED' : 'ACTIVE'
+    try {
+      await formService.setStatuses([form.id], nextStatus)
+      setForms((prev) => prev.map((f) => (f.id === form.id ? { ...f, status: nextStatus } : f)))
+      showToast(`Form status changed to ${nextStatus}`)
+    } catch (error) {
+      showToast(getErrorMessage(error))
+    }
   }
 
   // Action: Delete Form
-  const confirmDeleteForm = () => {
+  const confirmDeleteForm = async () => {
     if (!deleteForm) return
-    setForms((prev) => prev.filter((f) => f.id !== deleteForm.id))
-    setSelectedIds((prev) => {
-      const next = new Set(prev)
-      next.delete(deleteForm.id)
-      return next
-    })
-    showToast(`Form "${deleteForm.form_name}" removed.`)
-    setDeleteForm(null)
+    const target = deleteForm
+    try {
+      await formService.remove(target.form_key)
+      setForms((prev) => prev.filter((f) => f.id !== target.id))
+      setSelectedIds((prev) => {
+        const next = new Set(prev)
+        next.delete(target.id)
+        return next
+      })
+      showToast(`Form "${target.form_name}" removed.`)
+      setDeleteForm(null)
+    } catch (error) {
+      showToast(getErrorMessage(error))
+    }
   }
 
   // Action: Batch Close
-  const handleBatchClose = () => {
-    setForms((prev) =>
-      prev.map((f) => (selectedIds.has(f.id) ? { ...f, status: 'CLOSED' } : f)),
-    )
-    showToast(`Marked ${selectedIds.size} form(s) as CLOSED`)
-    setSelectedIds(new Set())
+  const handleBatchClose = async () => {
+    const ids = [...selectedIds]
+    try {
+      await formService.setStatuses(ids, 'CLOSED')
+      setForms((prev) => prev.map((f) => (selectedIds.has(f.id) ? { ...f, status: 'CLOSED' } : f)))
+      showToast(`Marked ${ids.length} form(s) as CLOSED`)
+      setSelectedIds(new Set())
+    } catch (error) {
+      showToast(getErrorMessage(error))
+    }
   }
 
   // Action: Batch Export CSV
@@ -287,38 +264,34 @@ function FormManagement() {
     showToast(`Exported ${formsToExport.length} form(s) to CSV`)
   }
 
-  // Action: Quick Form Creation
-  const handleCreateFormSubmit = (e) => {
+  // Action: Quick Form Creation — creates a draft, then opens the builder.
+  const handleCreateFormSubmit = async (e) => {
     e.preventDefault()
-    if (!newFormData.name.trim()) return
+    if (!newFormData.name.trim() || submitting) return
 
-    const generatedKey =
-      newFormData.key.trim() ||
-      newFormData.name
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/(^-|-$)+/g, '')
+    setSubmitting(true)
+    try {
+      const created = await formService.create({
+        form_key: newFormData.key.trim() || undefined,
+        form_name: newFormData.name.trim(),
+        form_type: newFormData.type,
+        form_description: newFormData.description.trim() || null,
+        status: 'DRAFT',
+        opening_time: new Date().toISOString(),
+        closing_time: newFormData.closing_time || null,
+        fields: [],
+      })
 
-    const newId = Math.max(...forms.map((f) => f.id), 0) + 1
-    const newForm = {
-      id: newId,
-      form_key: generatedKey,
-      form_name: newFormData.name.trim(),
-      form_type: newFormData.type,
-      status: 'ACTIVE',
-      opening_time: new Date().toISOString(),
-      closing_time: newFormData.closing_time || '2026-12-31T23:59:00Z',
-      description: newFormData.description.trim() || 'Dynamic club intake form.',
-      response_count: 0,
-      field_count: 5,
-      created_at: new Date().toISOString(),
+      setForms((prev) => [created, ...prev])
+      setIsCreateModalOpen(false)
+      setNewFormData((prev) => ({ ...prev, name: '', key: '', description: '' }))
+      showToast(`Form "${created.form_name}" created as a draft`)
+      navigate(`/administration/forms/${created.form_key}/builder`)
+    } catch (error) {
+      showToast(getErrorMessage(error))
+    } finally {
+      setSubmitting(false)
     }
-
-    setForms((prev) => [newForm, ...prev])
-    setIsCreateModalOpen(false)
-    showToast(`Form "${newForm.form_name}" created successfully`)
-    // Optionally route to builder
-    navigate(`/administration/forms/${newForm.form_key}/builder`)
   }
 
   return (
@@ -489,8 +462,24 @@ function FormManagement() {
         )}
       </div>
 
+      {loading && <Loader label="Loading forms" />}
+
+      {/* Load failure keeps the page actionable instead of showing an empty catalog. */}
+      {!loading && loadError && (
+        <div className="flex flex-col items-center justify-center rounded-md border border-danger/40 bg-danger/10 px-6 py-14 text-center">
+          <span className="grid size-12 place-items-center rounded-full border border-danger/40 bg-danger/15 text-danger">
+            <AlertTriangle className="size-5" aria-hidden="true" />
+          </span>
+          <p className="mt-4 text-sm font-semibold text-ink">Forms could not be loaded</p>
+          <p className="mt-1 max-w-sm text-xs text-subtle">{loadError}</p>
+          <Button variant="secondary" size="sm" onClick={loadForms} className="mt-4 text-xs">
+            Retry
+          </Button>
+        </div>
+      )}
+
       {/* Forms Listing: Grid View */}
-      {viewMode === 'grid' && filteredForms.length > 0 && (
+      {!loading && !loadError && viewMode === 'grid' && filteredForms.length > 0 && (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {filteredForms.map((form) => {
             const builderPath = `/administration/forms/${form.form_key}/builder`
@@ -607,7 +596,7 @@ function FormManagement() {
                     {form.form_name}
                   </h3>
                   <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-subtle">
-                    {form.description}
+                    {form.form_description || 'No description provided.'}
                   </p>
                 </div>
 
@@ -670,7 +659,7 @@ function FormManagement() {
       )}
 
       {/* Forms Listing: Dense List / Table View */}
-      {viewMode === 'list' && filteredForms.length > 0 && (
+      {!loading && !loadError && viewMode === 'list' && filteredForms.length > 0 && (
         <div className="overflow-x-auto rounded-md border border-edge bg-surface-1">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
@@ -814,7 +803,7 @@ function FormManagement() {
       )}
 
       {/* Empty State */}
-      {filteredForms.length === 0 && (
+      {!loading && !loadError && filteredForms.length === 0 && (
         <div className="flex flex-col items-center justify-center rounded-md border border-dashed border-edge bg-surface-1/40 px-6 py-16 text-center">
           <span className="grid size-12 place-items-center rounded-full border border-edge bg-surface-2 text-faint">
             <FileText className="size-5" aria-hidden="true" />
@@ -911,15 +900,17 @@ function FormManagement() {
               >
                 Cancel
               </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                size="sm"
-                className="text-xs bg-gradient-to-r from-brand-700 to-brand-500 text-white shadow-sm shadow-brand-700/30"
-              >
-                <Plus className="size-3.5" />
-                <span>Initialize & Edit</span>
-              </Button>
+<Button
+          type="submit"
+          variant="primary"
+          size="sm"
+          loading={submitting}
+          disabled={!newFormData.name.trim()}
+          className="text-xs bg-gradient-to-r from-brand-700 to-brand-500 text-white shadow-sm shadow-brand-700/30"
+        >
+          <Plus className="size-3.5" />
+          <span>Initialize & Edit</span>
+        </Button>
             </div>
           </form>
         </div>
@@ -946,7 +937,9 @@ function FormManagement() {
 
             <div>
               <p className="font-mono text-faint text-[10px]">DESCRIPTION</p>
-              <p className="mt-1 text-ink text-xs leading-relaxed">{previewForm.description}</p>
+              <p className="mt-1 text-ink text-xs leading-relaxed">
+                {previewForm.form_description || 'No description provided.'}
+              </p>
             </div>
 
             <div className="grid grid-cols-2 gap-3 rounded bg-surface-1 p-3 border border-edge-subtle">

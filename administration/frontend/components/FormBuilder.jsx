@@ -1,14 +1,29 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Check, Eye, FileCheck, Layers, Plus, Save, Trash2, Upload, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { AlertTriangle, Check, Eye, FileCheck, Layers, Plus, Save, Trash2, Upload, X } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router-dom'
 import Button from '../../../shared-features/frontend/components/Button.jsx'
+import Loader from '../../../shared-features/frontend/components/Loader.jsx'
 import Modal from '../../../shared-features/frontend/components/Modal.jsx'
 import useMediaQuery from '../../../shared-features/frontend/hooks/useMediaQuery.js'
+import formService, { getErrorMessage } from '../services/formService.js'
 import cn from '../utils/cn.js'
 import CanvasFieldItem from './builder/CanvasFieldItem.jsx'
 import ComponentPalette from './builder/ComponentPalette.jsx'
 import FieldInspector from './builder/FieldInspector.jsx'
-import { createMockForm, defaultOptions, defaultValidation, fieldId, randomSuffix } from './builder/mockForm.js'
+import Switch from './builder/Switch.jsx'
+import {
+  createEmptyForm,
+  defaultOptions,
+  defaultValidation,
+  fieldId,
+  slugifyFieldKey,
+  slugifyFormKey,
+  toBuilderForm,
+  toDefinitionPayload,
+} from './builder/formDefinition.js'
+
+// Saving leaves the builder, so a successful save returns here.
+const FORMS_ROUTE = '/administration/forms'
 
 const TABS = [
   { key: 'fields', label: 'Fields' },
@@ -102,36 +117,40 @@ function StaticFieldControl({ field }) {
 
 const PALETTE_FIRST_ITEM = { type: 'text', label: 'Single line' }
 
-/** Empty editable form used when the admin is creating a new form. */
-function createEmptyForm() {
-  return {
-    id: null,
-    form_key: '',
-    name: '',
-    description: '',
-    form_type: 'Workshop',
-    owner_id: 'user_demo',
-    owner_name: 'Demo Admin',
-    owner_email: 'admin@austrc.org',
-    status: 'DRAFT',
-    settings: {
-      allow_multiple_submissions: false,
-      require_auth: false,
-      confirmation_message: 'Thank you for applying. We will reach out to you soon.',
-      steps: ['General Information'],
-    },
-    fields: [],
-  }
+// Must match `adm_forms.status` values accepted by the backend validator.
+const FORM_STATUS_OPTIONS = ['DRAFT', 'ACTIVE', 'CLOSED']
+
+const FORM_LABEL = 'mb-1 block text-[11px] font-semibold text-muted'
+
+const FORM_HELPER = 'mt-1 text-[10px] text-subtle'
+
+const FORM_INPUT =
+  'h-9 w-full rounded-[3px] border border-edge-strong bg-surface-2 px-2.5 text-xs text-ink placeholder:text-faint outline-none focus:border-brand-500'
+
+/** Formats an ISO timestamp for a `datetime-local` input. */
+function toLocalInputValue(iso) {
+  if (!iso) return ''
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  const offset = date.getTimezoneOffset() * 60000
+  return new Date(date.getTime() - offset).toISOString().slice(0, 16)
 }
 
-/** Fully-immersive form builder page with read-only preview & simulated save. */
+/** Converts a `datetime-local` value back to an ISO timestamp. */
+function fromLocalInputValue(value) {
+  if (!value) return null
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date.toISOString()
+}
+
+/** Fully-immersive form builder backed by the Administration forms API. */
 function FormBuilder() {
   const navigate = useNavigate()
   const { formId } = useParams()
   const isCreate = formId === 'new'
   const isDesktop = useMediaQuery('(min-width: 1024px)')
 
-  const [form, setForm] = useState(() => (isCreate ? createEmptyForm() : createMockForm()))
+  const [form, setForm] = useState(() => createEmptyForm())
   const [activeTab, setActiveTab] = useState('fields')
   const [activeStepIndex, setActiveStepIndex] = useState(0)
   const [selectedFieldId, setSelectedFieldId] = useState(null)
@@ -140,8 +159,34 @@ function FormBuilder() {
   const [deleting, setDeleting] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [loading, setLoading] = useState(() => !isCreate)
+  const [loadError, setLoadError] = useState(null)
+  const [saveError, setSaveError] = useState(null)
   const [dragFieldId, setDragFieldId] = useState(null)
   const [dragOverFieldId, setDragOverFieldId] = useState(null)
+
+  // New forms already hold the empty draft shape; existing ones load from the API.
+  useEffect(() => {
+    if (isCreate) return
+
+    let cancelled = false
+
+    formService
+      .get(formId)
+      .then((definition) => {
+        if (!cancelled) setForm(toBuilderForm(definition))
+      })
+      .catch((error) => {
+        if (!cancelled) setLoadError(getErrorMessage(error))
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [formId, isCreate])
 
   useEffect(() => {
     if (isDesktop || !selectedFieldId) return
@@ -159,120 +204,148 @@ function FormBuilder() {
 
   const currentStep = Math.min(activeStepIndex, Math.max(steps.length - 1, 0))
 
-  const fields = form.fields || []
-  const currentStepFields = fields
-    .filter((f) => (f.step_index ?? 0) === currentStep && f.status === 'ACTIVE')
-    .sort((a, b) => a.sort_order - b.sort_order)
+  const fields = useMemo(() => form.fields || [], [form.fields])
 
-  const selectedField = fields.find((f) => f.id === selectedFieldId) || null
+  const currentStepFields = useMemo(
+    () =>
+      fields
+        .filter((f) => (f.step_index ?? 0) === currentStep && f.status === 'ACTIVE')
+        .sort((a, b) => a.sort_order - b.sort_order),
+    [fields, currentStep],
+  )
 
-  const addField = (type, defaultLabel) => {
-    const key =
-      (defaultLabel || 'field')
-        .toLowerCase()
-        .replace(/[^a-z0-9_]/g, '_')
-        .substring(0, 30) +
-      '_' +
-      randomSuffix()
+  const selectedField = useMemo(
+    () => fields.find((f) => f.id === selectedFieldId) || null,
+    [fields, selectedFieldId],
+  )
 
-    const placeholder =
-      type === 'number' ? '0' : type === 'date' ? 'YYYY-MM-DD' : 'Your response...'
+  const addField = useCallback(
+    (type, defaultLabel) => {
+      const placeholder =
+        type === 'number' ? '0' : type === 'date' ? 'YYYY-MM-DD' : 'Your response...'
 
-    const newField = {
-      id: fieldId(),
-      form_id: form.id,
-      field_key: key,
-      label: defaultLabel || 'Untitled Question',
-      field_type: type,
-      placeholder,
-      help_text: '',
-      sort_order: currentStepFields.length + 1,
-      step_index: currentStep,
-      visibility: true,
-      required_flag: false,
-      status: 'ACTIVE',
-      validation_rule: defaultValidation(type),
-      options: ['select', 'checkbox', 'multi-select'].includes(type)
-        ? defaultOptions()
-        : [],
-    }
+      const newField = {
+        id: fieldId(),
+        field_key: slugifyFieldKey(defaultLabel),
+        label: defaultLabel || 'Untitled Question',
+        field_type: type,
+        placeholder,
+        help_text: '',
+        sort_order: currentStepFields.length + 1,
+        step_index: currentStep,
+        visibility: true,
+        required_flag: false,
+        status: 'ACTIVE',
+        validation_rule: defaultValidation(type),
+        options: ['select', 'multi-select'].includes(type) ? defaultOptions() : [],
+      }
 
-    setForm({ ...form, fields: [...fields, newField] })
-    setSelectedFieldId(newField.id)
-  }
+      setForm((prev) => ({ ...prev, fields: [...(prev.fields || []), newField] }))
+      setSelectedFieldId(newField.id)
+    },
+    [currentStepFields.length, currentStep],
+  )
 
-  const updateField = (changes) => {
-    if (!selectedFieldId) return
-    setForm({
-      ...form,
-      fields: fields.map((f) => (f.id === selectedFieldId ? { ...f, ...changes } : f)),
+  const updateField = useCallback((changes) => {
+    setForm((prev) => {
+      if (!selectedFieldId) return prev
+      return {
+        ...prev,
+        fields: (prev.fields || []).map((f) =>
+          f.id === selectedFieldId ? { ...f, ...changes } : f,
+        ),
+      }
     })
-  }
+  }, [selectedFieldId])
 
-  const promptDeleteField = (field) => setFieldToDelete(field)
+  const promptDeleteField = useCallback((field) => setFieldToDelete(field), [])
 
   const confirmDeleteField = () => {
     if (!fieldToDelete) return
     const targetId = fieldToDelete.id
     setDeleting(true)
-    const updated = fields.filter((f) => f.id !== targetId)
-    setForm({ ...form, fields: updated })
-    if (selectedFieldId === targetId) {
-      const next = updated.filter((f) => (f.step_index ?? 0) === currentStep && f.status === 'ACTIVE')
-      setSelectedFieldId((next[0] || updated[0])?.id ?? null)
-    }
+
+    setForm((prev) => {
+      const updated = (prev.fields || []).filter((f) => f.id !== targetId)
+      if (selectedFieldId === targetId) {
+        const next = updated.filter(
+          (f) => (f.step_index ?? 0) === currentStep && f.status === 'ACTIVE',
+        )
+        setSelectedFieldId((next[0] || updated[0])?.id ?? null)
+      }
+      return { ...prev, fields: updated }
+    })
+
     setFieldToDelete(null)
     setDeleting(false)
   }
 
-  const handleDragStart = (fieldId, e) => {
-    e.dataTransfer?.setData('text/plain', String(fieldId))
+  const handleSelectField = useCallback((id) => setSelectedFieldId(id), [])
+
+  const handleDragStart = useCallback((id, e) => {
+    e.dataTransfer?.setData('text/plain', String(id))
     if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
-    setDragFieldId(fieldId)
-  }
+    setDragFieldId(id)
+  }, [])
 
-  const handleDragOverField = (fieldId) => {
-    setDragOverFieldId(fieldId)
-  }
+  const handleDragOverField = useCallback((id) => {
+    setDragOverFieldId(id)
+  }, [])
 
-  const handleDragLeaveField = (fieldId) => {
-    setDragOverFieldId((cur) => (cur === fieldId ? null : cur))
-  }
+  const handleDragLeaveField = useCallback((id) => {
+    setDragOverFieldId((cur) => (cur === id ? null : cur))
+  }, [])
 
-  const handleDropField = (fieldId) => {
-    if (dragFieldId && dragFieldId !== fieldId) reorderField(dragFieldId, fieldId)
+  const handleDragEnd = useCallback(() => {
     setDragFieldId(null)
     setDragOverFieldId(null)
-  }
+  }, [])
 
-  const handleDragEnd = () => {
-    setDragFieldId(null)
-    setDragOverFieldId(null)
-  }
+  const reorderField = useCallback(
+    (sourceId, targetId) => {
+      setForm((prev) => {
+        const stepFields = (prev.fields || [])
+          .filter((f) => (f.step_index ?? 0) === currentStep && f.status === 'ACTIVE')
+          .sort((a, b) => a.sort_order - b.sort_order)
 
-  const reorderField = (sourceId, targetId) => {
-    const stepFields = [...currentStepFields]
-    const from = stepFields.findIndex((f) => f.id === sourceId)
-    const to = stepFields.findIndex((f) => f.id === targetId)
-    if (from === -1 || to === -1) return
+        const from = stepFields.findIndex((f) => f.id === sourceId)
+        const to = stepFields.findIndex((f) => f.id === targetId)
+        if (from === -1 || to === -1) return prev
 
-    const [moved] = stepFields.splice(from, 1)
-    stepFields.splice(to, 0, moved)
+        const [moved] = stepFields.splice(from, 1)
+        stepFields.splice(to, 0, moved)
 
-    const orderById = Object.fromEntries(stepFields.map((item, idx) => [item.id, idx + 1]))
-    setForm({
-      ...form,
-      fields: fields.map((f) => (orderById[f.id] ? { ...f, sort_order: orderById[f.id] } : f)),
-    })
-  }
+        const orderById = Object.fromEntries(stepFields.map((item, idx) => [item.id, idx + 1]))
+        return {
+          ...prev,
+          fields: (prev.fields || []).map((f) =>
+            orderById[f.id] ? { ...f, sort_order: orderById[f.id] } : f,
+          ),
+        }
+      })
+    },
+    [currentStep],
+  )
+
+  const handleDropField = useCallback(
+    (id) => {
+      const sourceId = dragFieldId
+      setDragFieldId(null)
+      setDragOverFieldId(null)
+      if (sourceId && sourceId !== id) reorderField(sourceId, id)
+    },
+    [dragFieldId, reorderField],
+  )
 
   const addStep = () => {
-    const nextSteps = [...steps, `Step ${steps.length + 1}`]
-    setForm({ ...form, settings: { ...form.settings, steps: nextSteps } })
-    setActiveStepIndex(nextSteps.length - 1)
+    setForm((prev) => {
+      const nextSteps = [...steps, `Step ${steps.length + 1}`]
+      return { ...prev, settings: { ...prev.settings, steps: nextSteps } }
+    })
+    setActiveStepIndex(steps.length)
   }
 
-  const requestDeleteStep = (index) => setStepToDelete(index)
+  const requestDeleteStep = useCallback((index) => setStepToDelete(index), [])
 
   const confirmDeleteStep = () => {
     if (stepToDelete == null || steps.length <= 1) return
@@ -307,12 +380,48 @@ function FormBuilder() {
     setStepToDelete(null)
   }
 
-  const handleSave = () => {
-    if (saving) return
+  /**
+   * Persists the builder document. A new form is created first so it owns a real
+   * `adm_forms` row (and therefore a `form_key`) before its fields are saved.
+   */
+  const handleSave = useCallback(async () => {
+    if (saving || loading) return
+
+    if (!form.form_name.trim()) {
+      setSaveError('Give the form a title before saving.')
+      return
+    }
+
     setSaving(true)
-    // Barebones: simulated persistence until the backend forms API exists.
-    setTimeout(() => setSaving(false), 700)
-  }
+    setSaveError(null)
+
+    try {
+      const definition = toDefinitionPayload({
+        ...form,
+        form_key: form.form_key?.trim() || slugifyFormKey(form.form_name),
+      })
+
+      if (isCreate || !form.form_id) {
+        const created = await formService.create(definition)
+        setSelectedFieldId(null)
+        navigate(FORMS_ROUTE, {
+          replace: true,
+          state: { toast: `Created "${created.form_name}" as a draft` },
+        })
+        return
+      }
+
+      const saved = await formService.saveDefinition(form.form_key, definition)
+      setSelectedFieldId(null)
+      navigate(FORMS_ROUTE, {
+        state: { toast: `Saved "${saved.form_name}"` },
+      })
+    } catch (error) {
+      setSaveError(getErrorMessage(error))
+    } finally {
+      setSaving(false)
+    }
+  }, [saving, loading, form, isCreate, navigate])
 
   return (
     <div className="-mx-4 -mt-8 -mb-16 flex h-[calc(100dvh-4.25rem)] min-h-[560px] flex-col overflow-hidden bg-canvas sm:-mx-5 lg:-mx-8 xl:-mx-12">
@@ -336,7 +445,7 @@ function FormBuilder() {
             <p className="truncate text-[11px] leading-none text-subtle">
               {isCreate
                 ? 'Drafting a new dynamic form — add fields and configure sections'
-                : 'Add and customize dynamic form fields for your needs'}
+                : `${form.form_key} — ${form.fields.length} field(s)`}
             </p>
           </div>
         </div>
@@ -376,6 +485,7 @@ function FormBuilder() {
             size="sm"
             onClick={handleSave}
             loading={saving}
+            disabled={loading}
             className="text-xs bg-gradient-to-r from-brand-700 to-brand-500 text-white shadow-sm shadow-brand-700/30"
           >
             <Save className="size-3.5" aria-hidden="true" />
@@ -384,8 +494,43 @@ function FormBuilder() {
         </div>
       </header>
 
+      {/* Load failure */}
+      {loadError && (
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
+          <span className="grid size-12 place-items-center rounded-full border border-danger/40 bg-danger/15 text-danger">
+            <AlertTriangle className="size-5" aria-hidden="true" />
+          </span>
+          <p className="text-sm font-semibold text-ink">This form could not be loaded</p>
+          <p className="max-w-sm text-xs text-subtle">{loadError}</p>
+          <Button variant="secondary" size="sm" onClick={() => navigate('/administration/forms')}>
+            Back to Form Management
+          </Button>
+        </div>
+      )}
+
+      {/* Save failure */}
+      {!loadError && saveError && (
+        <div
+          role="alert"
+          className="flex items-center gap-2.5 border-b border-danger/40 bg-danger/10 px-4 py-2.5 text-xs text-danger"
+        >
+          <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+          <span className="flex-1">{saveError}</span>
+          <button
+            type="button"
+            onClick={() => setSaveError(null)}
+            className="text-subtle hover:text-ink"
+            aria-label="Dismiss error"
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+      )}
+
+      {!loadError && loading && <Loader label="Loading form definition" />}
+
       {/* Workspace */}
-      {activeTab === 'fields' ? (
+      {!loadError && !loading && activeTab === 'fields' ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <ComponentPalette onAddField={addField} compact />
           <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -454,8 +599,8 @@ function FormBuilder() {
                   <div className="flex items-center justify-between gap-3">
                     <input
                       type="text"
-                      value={form.name}
-                      onChange={(e) => setForm({ ...form, name: e.target.value })}
+                      value={form.form_name}
+                      onChange={(e) => setForm({ ...form, form_name: e.target.value })}
                       className="w-full border-b border-transparent bg-transparent pb-0.5 font-display text-lg font-bold tracking-tight text-ink transition-colors duration-base ease-standard outline-none"
                       placeholder="Form Title"
                       aria-label="Form title"
@@ -463,8 +608,8 @@ function FormBuilder() {
                   </div>
                   <input
                     type="text"
-                    value={form.description}
-                    onChange={(e) => setForm({ ...form, description: e.target.value })}
+                    value={form.form_description}
+                    onChange={(e) => setForm({ ...form, form_description: e.target.value })}
                     className="w-full border-b border-transparent bg-transparent text-xs text-subtle transition-colors duration-base ease-standard outline-none"
                     placeholder="Add description and guidance for candidates..."
                     aria-label="Form description"
@@ -490,12 +635,12 @@ function FormBuilder() {
                         isSelected={selectedFieldId === field.id}
                         isDragging={dragFieldId === field.id}
                         isDragOver={dragOverFieldId === field.id}
-                        onSelect={() => setSelectedFieldId(field.id)}
-                        onDelete={() => promptDeleteField(field)}
-                        onDragStartField={(e) => handleDragStart(field.id, e)}
-                        onDragOverField={() => handleDragOverField(field.id)}
-                        onDragLeaveField={() => handleDragLeaveField(field.id)}
-                        onDropField={() => handleDropField(field.id)}
+                        onSelect={handleSelectField}
+                        onDelete={promptDeleteField}
+                        onDragStartField={handleDragStart}
+                        onDragOverField={handleDragOverField}
+                        onDragLeaveField={handleDragLeaveField}
+                        onDropField={handleDropField}
                         onDragEndField={handleDragEnd}
                       />
                     ))
@@ -564,18 +709,125 @@ function FormBuilder() {
         </div>
       ) : (
         <div className="flex flex-1 items-start justify-center overflow-y-auto p-6">
-          <div className="w-full max-w-4xl space-y-4 rounded-[3px] border border-edge bg-surface-1 p-6">
-            <h2 className="flex items-center gap-2 font-display text-base font-bold text-ink">
-              <Layers className="size-5 text-brand-400" aria-hidden="true" />
-              Form Definition, Access & Permissions
-            </h2>
-            <p className="text-xs text-subtle">
-              Configure <code className="font-mono text-brand-300">adm_forms</code> settings,
-              opening window, publication status and reviewer permissions.
-            </p>
-            <p className="rounded-[3px] border border-dashed border-edge p-4 font-mono text-[11px] uppercase tracking-[0.12em] text-faint">
-              Settings editor ships with the backend phase
-            </p>
+          <div className="w-full max-w-4xl space-y-6 rounded-[3px] border border-edge bg-surface-1 p-6">
+            <div>
+              <h2 className="flex items-center gap-2 font-display text-base font-bold text-ink">
+                <Layers className="size-5 text-brand-400" aria-hidden="true" />
+                Form Definition, Access & Permissions
+              </h2>
+              <p className="mt-2 text-xs text-subtle">
+                These values map directly onto{' '}
+                <code className="font-mono text-brand-300">adm_forms</code> and its{' '}
+                <code className="font-mono text-brand-300">settings</code> JSONB column.
+              </p>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className={FORM_LABEL} htmlFor="builder-form-key">
+                  Form Key <span className="text-danger">*</span>
+                </label>
+                <input
+                  id="builder-form-key"
+                  type="text"
+                  value={form.form_key}
+                  onChange={(e) => setForm({ ...form, form_key: e.target.value })}
+                  placeholder="workshop-2026"
+                  className={FORM_INPUT}
+                />
+                <p className={FORM_HELPER}>
+                  Stable public identifier (<code className="font-mono">adm_forms.form_key</code>).
+                </p>
+              </div>
+
+              <div>
+                <label className={FORM_LABEL} htmlFor="builder-form-type">
+                  Form Type <span className="text-danger">*</span>
+                </label>
+                <input
+                  id="builder-form-type"
+                  type="text"
+                  value={form.form_type}
+                  onChange={(e) => setForm({ ...form, form_type: e.target.value })}
+                  placeholder="Recruitment"
+                  className={FORM_INPUT}
+                />
+              </div>
+
+              <div>
+                <label className={FORM_LABEL} htmlFor="builder-status">
+                  Status
+                </label>
+                <select
+                  id="builder-status"
+                  value={form.status}
+                  onChange={(e) => setForm({ ...form, status: e.target.value })}
+                  className={cn(FORM_INPUT, 'appearance-none')}
+                >
+                  {FORM_STATUS_OPTIONS.map((option) => (
+                    <option key={option} value={option} className="bg-surface-2 text-ink">
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className={FORM_LABEL} htmlFor="builder-closing">
+                  Application Deadline
+                </label>
+                <input
+                  id="builder-closing"
+                  type="datetime-local"
+                  value={toLocalInputValue(form.closing_time)}
+                  onChange={(e) =>
+                    setForm({ ...form, closing_time: fromLocalInputValue(e.target.value) })
+                  }
+                  className={FORM_INPUT}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-3 border-t border-edge-subtle pt-5">
+              <Switch
+                checked={Boolean(form.settings?.allow_multiple_submissions)}
+                onChange={(checked) =>
+                  setForm({
+                    ...form,
+                    settings: { ...form.settings, allow_multiple_submissions: checked },
+                  })
+                }
+                label="Allow multiple submissions"
+                description="Applicant may submit this form more than once"
+              />
+              <Switch
+                checked={Boolean(form.settings?.require_auth)}
+                onChange={(checked) =>
+                  setForm({ ...form, settings: { ...form.settings, require_auth: checked } })
+                }
+                label="Require authentication"
+                description="Only signed-in applicants may respond"
+              />
+            </div>
+
+            <div>
+              <label className={FORM_LABEL} htmlFor="builder-confirmation">
+                Confirmation Message
+              </label>
+              <textarea
+                id="builder-confirmation"
+                rows={2}
+                value={form.settings?.confirmation_message || ''}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    settings: { ...form.settings, confirmation_message: e.target.value },
+                  })
+                }
+                placeholder="Shown to the applicant after a successful submission"
+                className={cn(FORM_INPUT, 'py-2')}
+              />
+            </div>
           </div>
         </div>
       )}
@@ -671,7 +923,7 @@ function FormBuilder() {
       <Modal
         isOpen={previewOpen}
         onClose={() => setPreviewOpen(false)}
-        title={`Live Applicant Preview — ${form.name}`}
+        title={`Live Applicant Preview — ${form.form_name || 'Untitled form'}`}
         size="lg"
       >
         <div className="space-y-8">

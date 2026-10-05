@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import {
   Calendar,
   Check,
@@ -14,6 +15,8 @@ const PREVIEW_INPUT =
 /**
  * One field card rendered on the builder canvas. Non-interactive — a visual
  * representation of the field type so admins see what applicants will get.
+ *
+ * Memoised so editing one field does not re-render every other card.
  */
 function CanvasFieldItem({
   field,
@@ -29,6 +32,13 @@ function CanvasFieldItem({
   onDragEndField,
 }) {
   const options = field.options || []
+  // Handlers are stable references owned by the parent, so each card calls
+  // them with its own id. This keeps the memo comparison shallow.
+  const handleSelect = () => onSelect(field.id)
+  const handleDragStart = (e) => onDragStartField(field.id, e)
+  const handleDragOver = () => onDragOverField(field.id)
+  const handleDragLeave = () => onDragLeaveField(field.id)
+  const handleDrop = () => onDropField(field.id)
 
   const renderTypePreview = (type) => {
     switch (type) {
@@ -114,21 +124,21 @@ function CanvasFieldItem({
 
   return (
     <div
-      onClick={onSelect}
+      onClick={handleSelect}
       role="button"
       tabIndex={0}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') onSelect()
+        if (e.key === 'Enter' || e.key === ' ') handleSelect()
       }}
       onDragOver={(e) => {
         e.preventDefault()
-        onDragOverField?.()
+        handleDragOver()
       }}
       onDrop={(e) => {
         e.preventDefault()
-        onDropField?.()
+        handleDrop()
       }}
-      onDragLeave={() => onDragLeaveField?.()}
+      onDragLeave={handleDragLeave}
       onDragEnd={() => onDragEndField?.()}
       className={cn(
         'group relative cursor-pointer rounded-[3px] border p-4 transition-all duration-base ease-standard',
@@ -144,7 +154,7 @@ function CanvasFieldItem({
         <div className="flex flex-col items-center gap-1.5 pt-0.5">
           <div
             draggable
-            onDragStart={onDragStartField}
+            onDragStart={handleDragStart}
             className="cursor-grab text-faint transition-colors duration-base ease-standard hover:text-ink active:cursor-grabbing"
             title="Drag to reorder"
           >
@@ -154,7 +164,7 @@ function CanvasFieldItem({
             type="button"
             onClick={(e) => {
               e.stopPropagation()
-              onDelete()
+              onDelete(field)
             }}
             className="grid size-6 place-items-center rounded-[3px] text-danger transition-colors duration-base ease-standard hover:bg-danger/15 hover:text-danger"
             title="Delete Field"
@@ -178,4 +188,4 @@ function CanvasFieldItem({
   )
 }
 
-export default CanvasFieldItem
+export default memo(CanvasFieldItem)

@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import {
   AlignLeft,
   Calendar,
@@ -48,8 +49,11 @@ const GROUPED = CATEGORIES.map((cat) => ({
 /**
  * Side panel with every clickable field component, grouped by category.
  * `compact` renders the same data as a horizontal mobile strip.
+ *
+ * Memoised because the builder re-renders on every keystroke in the
+ * inspector, and the palette never changes while editing.
  */
-export function ComponentPalette({ onAddField, compact = false }) {
+function ComponentPalette({ onAddField, compact = false }) {
   if (compact) {
     return (
       <div className="flex items-center gap-2 overflow-x-auto px-4 py-3 lg:hidden">
@@ -111,4 +115,4 @@ export function ComponentPalette({ onAddField, compact = false }) {
   )
 }
 
-export default ComponentPalette
+export default memo(ComponentPalette)
