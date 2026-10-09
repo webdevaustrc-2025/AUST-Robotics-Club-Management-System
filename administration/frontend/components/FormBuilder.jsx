@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, Check, Eye, FileCheck, Layers, Plus, Save, Trash2, Upload, X } from 'lucide-react'
+import { AlertTriangle, Check, Eye, EyeOff, FileCheck, Layers, Plus, Rocket, Save, Trash2, Upload, X } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router-dom'
 import Button from '../../../shared-features/frontend/components/Button.jsx'
 import Loader from '../../../shared-features/frontend/components/Loader.jsx'
@@ -9,6 +9,8 @@ import formService, { getErrorMessage } from '../services/formService.js'
 import cn from '../utils/cn.js'
 import CanvasFieldItem from './builder/CanvasFieldItem.jsx'
 import ComponentPalette from './builder/ComponentPalette.jsx'
+import DateTimeInput from './DateTimeInput.jsx'
+import MultiSelect from './builder/MultiSelect.jsx'
 import FieldInspector from './builder/FieldInspector.jsx'
 import Switch from './builder/Switch.jsx'
 import {
@@ -84,17 +86,10 @@ function StaticFieldControl({ field }) {
       )
     case 'multi-select':
       return (
-        <div className="flex flex-wrap gap-2">
-          {(field.options || []).map((opt) => (
-            <span
-              key={opt.id}
-              className="inline-flex items-center gap-1.5 rounded-[3px] border border-brand-500/40 bg-brand-500/10 px-3 py-1.5 text-xs text-brand-300"
-            >
-              <Check className="size-3" aria-hidden="true" />
-              {opt.label}
-            </span>
-          ))}
-        </div>
+        <MultiSelect
+          options={field.options || []}
+          placeholder={field.placeholder || 'Select options...'}
+        />
       )
     case 'file':
       return (
@@ -127,22 +122,6 @@ const FORM_HELPER = 'mt-1 text-[10px] text-subtle'
 const FORM_INPUT =
   'h-9 w-full rounded-[3px] border border-edge-strong bg-surface-2 px-2.5 text-xs text-ink placeholder:text-faint outline-none focus:border-brand-500'
 
-/** Formats an ISO timestamp for a `datetime-local` input. */
-function toLocalInputValue(iso) {
-  if (!iso) return ''
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return ''
-  const offset = date.getTimezoneOffset() * 60000
-  return new Date(date.getTime() - offset).toISOString().slice(0, 16)
-}
-
-/** Converts a `datetime-local` value back to an ISO timestamp. */
-function fromLocalInputValue(value) {
-  if (!value) return null
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? null : date.toISOString()
-}
-
 /** Fully-immersive form builder backed by the Administration forms API. */
 function FormBuilder() {
   const navigate = useNavigate()
@@ -162,6 +141,8 @@ function FormBuilder() {
   const [loading, setLoading] = useState(() => !isCreate)
   const [loadError, setLoadError] = useState(null)
   const [saveError, setSaveError] = useState(null)
+  const [publishing, setPublishing] = useState(false)
+  const [publishNotice, setPublishNotice] = useState(null)
   const [dragFieldId, setDragFieldId] = useState(null)
   const [dragOverFieldId, setDragOverFieldId] = useState(null)
 
@@ -423,6 +404,42 @@ function FormBuilder() {
     }
   }, [saving, loading, form, isCreate, navigate])
 
+  /**
+   * Publishes or unpublishes the saved form. Publishing requires a persisted
+   * form (so save first when drafting a new one); the server enforces the field
+   * and deadline guards and returns the updated summary.
+   */
+  const handlePublish = useCallback(async () => {
+    if (publishing || loading) return
+
+    if (isCreate || !form.form_id) {
+      setSaveError('Save the form as a draft before publishing it.')
+      return
+    }
+
+    const wasActive = form.status === 'ACTIVE'
+    setSaveError(null)
+    setPublishNotice(null)
+    setPublishing(true)
+
+    try {
+      const updated = wasActive
+        ? await formService.unpublish(form.form_key)
+        : await formService.publish(form.form_key)
+
+      setForm((prev) => ({ ...prev, status: updated.status }))
+      setPublishNotice(
+        wasActive
+          ? `"${updated.form_name}" is no longer accepting responses.`
+          : `"${updated.form_name}" is now live and accepting responses.`,
+      )
+    } catch (error) {
+      setSaveError(getErrorMessage(error))
+    } finally {
+      setPublishing(false)
+    }
+  }, [publishing, loading, isCreate, form.form_id, form.form_key, form.status])
+
   return (
     <div className="-mx-4 -mt-8 -mb-16 flex h-[calc(100dvh-4.25rem)] min-h-[560px] flex-col overflow-hidden bg-canvas sm:-mx-5 lg:-mx-8 xl:-mx-12">
       {/* Header */}
@@ -481,6 +498,29 @@ function FormBuilder() {
           </Button>
 
           <Button
+            variant="secondary"
+            size="sm"
+            onClick={handlePublish}
+            loading={publishing}
+            disabled={loading}
+            className="text-xs"
+            title={
+              form.status === 'ACTIVE'
+                ? 'Stop accepting responses'
+                : 'Publish this form and start accepting responses'
+            }
+          >
+            {form.status === 'ACTIVE' ? (
+              <EyeOff className="size-3.5" aria-hidden="true" />
+            ) : (
+              <Rocket className="size-3.5" aria-hidden="true" />
+            )}
+            <span className="hidden sm:inline">
+              {form.status === 'ACTIVE' ? 'Unpublish' : 'Publish'}
+            </span>
+          </Button>
+
+          <Button
             variant="primary"
             size="sm"
             onClick={handleSave}
@@ -521,6 +561,25 @@ function FormBuilder() {
             onClick={() => setSaveError(null)}
             className="text-subtle hover:text-ink"
             aria-label="Dismiss error"
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Publish success */}
+      {!loadError && publishNotice && (
+        <div
+          role="status"
+          className="flex items-center gap-2.5 border-b border-brand-500/40 bg-brand-500/10 px-4 py-2.5 text-xs text-brand-300"
+        >
+          <Check className="size-4 shrink-0" aria-hidden="true" />
+          <span className="flex-1">{publishNotice}</span>
+          <button
+            type="button"
+            onClick={() => setPublishNotice(null)}
+            className="text-subtle hover:text-ink"
+            aria-label="Dismiss notice"
           >
             <X className="size-3.5" />
           </button>
@@ -696,12 +755,6 @@ function FormBuilder() {
               <FileCheck className="size-5 text-brand-400" aria-hidden="true" />
               Application Lifecycle & Review Pipeline
             </h2>
-            <p className="text-xs text-subtle">
-              Governs the state machine across{' '}
-              <code className="font-mono text-brand-300">adm_form_submissions</code>,{' '}
-              <code className="font-mono text-brand-300">adm_application_reviews</code>, and{' '}
-              <code className="font-mono text-brand-300">adm_application_status_history</code>.
-            </p>
             <p className="rounded-[3px] border border-dashed border-edge p-4 font-mono text-[11px] uppercase tracking-[0.12em] text-faint">
               Workflow editor ships with the submission hub phase
             </p>
@@ -715,11 +768,6 @@ function FormBuilder() {
                 <Layers className="size-5 text-brand-400" aria-hidden="true" />
                 Form Definition, Access & Permissions
               </h2>
-              <p className="mt-2 text-xs text-subtle">
-                These values map directly onto{' '}
-                <code className="font-mono text-brand-300">adm_forms</code> and its{' '}
-                <code className="font-mono text-brand-300">settings</code> JSONB column.
-              </p>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -776,14 +824,11 @@ function FormBuilder() {
                 <label className={FORM_LABEL} htmlFor="builder-closing">
                   Application Deadline
                 </label>
-                <input
+                <DateTimeInput
                   id="builder-closing"
-                  type="datetime-local"
-                  value={toLocalInputValue(form.closing_time)}
-                  onChange={(e) =>
-                    setForm({ ...form, closing_time: fromLocalInputValue(e.target.value) })
-                  }
-                  className={FORM_INPUT}
+                  value={form.closing_time}
+                  onChange={(iso) => setForm({ ...form, closing_time: iso })}
+                  inputClassName={FORM_INPUT}
                 />
               </div>
             </div>

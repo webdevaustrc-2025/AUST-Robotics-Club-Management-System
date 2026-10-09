@@ -61,6 +61,16 @@ async function updateStatuses(req, res) {
   send(res, 200, { data: await formService.setFormStatuses(formIds, normalized) })
 }
 
+/** POST /api/administration/forms/:formKey/publish */
+async function publishForm(req, res) {
+  send(res, 200, { data: await formService.publishForm(req.params.formKey) })
+}
+
+/** POST /api/administration/forms/:formKey/unpublish */
+async function unpublishForm(req, res) {
+  send(res, 200, { data: await formService.unpublishForm(req.params.formKey) })
+}
+
 export default {
   listForms,
   getForm,
@@ -70,4 +80,6 @@ export default {
   removeForm,
   duplicate,
   updateStatuses,
+  publishForm,
+  unpublishForm,
 }

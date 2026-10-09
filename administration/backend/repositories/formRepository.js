@@ -568,6 +568,34 @@ export async function updateStatuses(formIds, status, client = { query }) {
   return rows
 }
 
+/**
+ * Publishes one form: activates it and stamps its opening time if unset.
+ * `closing_time` is left untouched so the configured deadline is preserved.
+ */
+export async function activateForm(formId, client = { query }) {
+  const { rows } = await client.query(
+    `UPDATE adm_forms
+        SET status = 'ACTIVE',
+            opening_time = COALESCE(opening_time, CURRENT_TIMESTAMP)
+      WHERE form_id = $1
+      RETURNING *`,
+    [formId],
+  )
+  return rows[0] || null
+}
+
+/** Applies a single status to one form. */
+export async function setFormStatus(formId, status, client = { query }) {
+  const { rows } = await client.query(
+    `UPDATE adm_forms
+        SET status = $2
+      WHERE form_id = $1
+      RETURNING *`,
+    [formId, status],
+  )
+  return rows[0] || null
+}
+
 /** Copies a form and its full field/option definition into a new draft. */
 export async function duplicateForm(form, fields, optionsByField, client) {
   const copy = await insertForm(

@@ -8,6 +8,7 @@ import {
   Upload,
 } from 'lucide-react'
 import cn from '../../utils/cn.js'
+import MultiSelect from './MultiSelect.jsx'
 
 const PREVIEW_INPUT =
   'flex h-9 w-full items-center rounded-[3px] border border-edge-strong bg-surface-2 px-3 text-xs text-faint'
@@ -84,24 +85,11 @@ function CanvasFieldItem({
         )
       case 'multi-select':
         return (
-          <div className="space-y-1.5 pt-1">
-            <div className="flex flex-wrap gap-1.5">
-              {options.slice(0, 3).map((opt) => (
-                <span
-                  key={opt.id}
-                  className="inline-flex items-center gap-1 rounded-[3px] border border-brand-500/40 bg-brand-500/10 px-2.5 py-1 text-xs text-brand-300"
-                >
-                  <Check className="size-3" aria-hidden="true" />
-                  {opt.label}
-                </span>
-              ))}
-              {options.length > 3 && (
-                <span className="px-2 py-0.5 text-xs text-subtle">
-                  +{options.length - 3} more options
-                </span>
-              )}
-            </div>
-          </div>
+          <MultiSelect
+            options={options}
+            disabled
+            placeholder={field.placeholder || 'Select options...'}
+          />
         )
       case 'file':
         return (

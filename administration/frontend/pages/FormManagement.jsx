@@ -2,19 +2,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   AlertTriangle,
-  ArrowUpDown,
   Calendar,
   Check,
   Copy,
   CopyPlus,
   Download,
   Eye,
+  EyeOff,
   FileText,
   Grid,
   Inbox,
   List,
   MoreVertical,
   Plus,
+  Rocket,
   Share2,
   SlidersHorizontal,
   Trash2,
@@ -25,6 +26,8 @@ import Badge from '../../../shared-features/frontend/components/Badge.jsx'
 import Button from '../../../shared-features/frontend/components/Button.jsx'
 import Modal from '../../../shared-features/frontend/components/Modal.jsx'
 import formService, { getErrorMessage } from '../services/formService.js'
+import { defaultApplicationDeadline } from '../components/builder/formDefinition.js'
+import DateTimeInput from '../components/DateTimeInput.jsx'
 import cn from '../utils/cn.js'
 
 const STATUS_FILTERS = [
@@ -36,9 +39,9 @@ const STATUS_FILTERS = [
 
 function formatDate(iso) {
   if (!iso) return '—'
-  return new Date(iso).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
+  return new Date(iso).toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: '2-digit',
     year: 'numeric',
   })
 }
@@ -53,6 +56,7 @@ function FormManagement() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(null)
   const [submitting, setSubmitting] = useState(false)
+  const [publishing, setPublishing] = useState(false)
 
   // Interactive UI modals & actions
   const [activeMenuId, setActiveMenuId] = useState(null)
@@ -67,7 +71,7 @@ function FormManagement() {
     key: '',
     type: 'Recruitment',
     description: '',
-    closing_time: '2026-07-31T23:59:00Z',
+    closing_time: defaultApplicationDeadline(),
   })
 
   // Anchor of the currently open dropdown. Only the open card attaches the ref,
@@ -202,14 +206,55 @@ function FormManagement() {
     }
   }
 
-  // Action: Toggle Status
-  const handleToggleStatus = async (form) => {
-    setActiveMenuId(null)
-    const nextStatus = form.status === 'ACTIVE' ? 'CLOSED' : 'ACTIVE'
+  // Action: Publish every selected form. Each form is validated server-side, so
+  // successes and failures are collected independently.
+  const handlePublishSelected = async () => {
+    if (publishing || selectedIds.size === 0) return
+
+    const targets = forms.filter((form) => selectedIds.has(form.id))
+    if (targets.length === 0) return
+
+    setPublishing(true)
     try {
-      await formService.setStatuses([form.id], nextStatus)
-      setForms((prev) => prev.map((f) => (f.id === form.id ? { ...f, status: nextStatus } : f)))
-      showToast(`Form status changed to ${nextStatus}`)
+      const settled = await Promise.allSettled(
+        targets.map((form) => formService.publish(form.form_key)),
+      )
+
+      const updates = new Map()
+      const errors = []
+      settled.forEach((result, index) => {
+        if (result.status === 'fulfilled') updates.set(targets[index].id, result.value)
+        else errors.push(getErrorMessage(result.reason))
+      })
+
+      if (updates.size > 0) {
+        setForms((prev) =>
+          prev.map((form) => (updates.has(form.id) ? { ...form, ...updates.get(form.id) } : form)),
+        )
+      }
+
+      if (errors.length === 0) {
+        showToast(`Published ${updates.size} form(s)`)
+        setSelectedIds(new Set())
+      } else if (updates.size > 0) {
+        showToast(
+          `Published ${updates.size} form(s); ${errors.length} could not be published: ${errors[0]}`,
+        )
+      } else {
+        showToast(errors[0])
+      }
+    } finally {
+      setPublishing(false)
+    }
+  }
+
+  // Action: Unpublish Form (closes it, preserving history).
+  const handleUnpublish = async (form) => {
+    setActiveMenuId(null)
+    try {
+      const updated = await formService.unpublish(form.form_key)
+      setForms((prev) => prev.map((f) => (f.id === form.id ? { ...f, ...updated } : f)))
+      showToast(`Closed "${updated.form_name}"`)
     } catch (error) {
       showToast(getErrorMessage(error))
     }
@@ -295,7 +340,13 @@ function FormManagement() {
 
       setForms((prev) => [created, ...prev])
       setIsCreateModalOpen(false)
-      setNewFormData((prev) => ({ ...prev, name: '', key: '', description: '' }))
+      setNewFormData((prev) => ({
+        ...prev,
+        name: '',
+        key: '',
+        description: '',
+        closing_time: defaultApplicationDeadline(),
+      }))
       showToast(`Form "${created.form_name}" created as a draft`)
       navigate(`/administration/forms/${created.form_key}/builder`)
     } catch (error) {
@@ -355,9 +406,29 @@ function FormManagement() {
             <span className="hidden sm:inline">Export CSV</span>
           </Button>
 
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={handlePublishSelected}
+            loading={publishing}
+            disabled={selectedIds.size === 0}
+            title={
+              selectedIds.size === 0
+                ? 'Select one or more forms to publish'
+                : `Publish ${selectedIds.size} selected form(s)`
+            }
+            className="text-xs"
+          >
+            <Rocket className="size-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">Publish</span>
+          </Button>
+
           {/* Primary Create Button (Preserving original brand gradient & glow) */}
           <Button
-            onClick={() => setIsCreateModalOpen(true)}
+            onClick={() => {
+              setNewFormData((prev) => ({ ...prev, closing_time: defaultApplicationDeadline() }))
+              setIsCreateModalOpen(true)
+            }}
             size="sm"
             className="bg-gradient-to-r from-brand-700 to-brand-500 text-white shadow-sm shadow-brand-700/30 hover:from-brand-600 hover:to-brand-400"
           >
@@ -577,14 +648,16 @@ function FormManagement() {
                               <CopyPlus className="size-3.5 text-muted" />
                               <span>Duplicate Form</span>
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => handleToggleStatus(form)}
-                              className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-xs text-ink hover:bg-surface-3"
-                            >
-                              <ArrowUpDown className="size-3.5 text-warning" />
-                              <span>{form.status === 'ACTIVE' ? 'Pause / Close' : 'Activate'}</span>
-                            </button>
+                            {form.status === 'ACTIVE' && (
+                              <button
+                                type="button"
+                                onClick={() => handleUnpublish(form)}
+                                className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-xs text-ink hover:bg-surface-3"
+                              >
+                                <EyeOff className="size-3.5 text-warning" />
+                                <span>Unpublish form</span>
+                              </button>
+                            )}
                             <div className="my-1 border-t border-edge-subtle" />
                             <button
                               type="button"
@@ -879,17 +952,15 @@ function FormManagement() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-muted">Application Deadline</label>
-              <input
-                type="datetime-local"
-                value={newFormData.closing_time ? newFormData.closing_time.slice(0, 16) : ''}
-                onChange={(e) =>
-                  setNewFormData({
-                    ...newFormData,
-                    closing_time: new Date(e.target.value).toISOString(),
-                  })
-                }
-                className="mt-1 h-9 w-full rounded-md border border-edge bg-surface-1 px-3 text-xs text-ink outline-none focus:border-brand-500"
+              <label className="block text-xs font-medium text-muted" htmlFor="create-deadline">
+                Application Deadline
+              </label>
+              <DateTimeInput
+                id="create-deadline"
+                value={newFormData.closing_time}
+                onChange={(iso) => setNewFormData((prev) => ({ ...prev, closing_time: iso }))}
+                className="mt-1"
+                inputClassName="h-9 w-full rounded-md border border-edge bg-surface-1 px-3 text-xs text-ink placeholder:text-faint outline-none focus:border-brand-500"
               />
             </div>
 

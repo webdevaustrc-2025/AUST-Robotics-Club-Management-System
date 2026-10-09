@@ -12,6 +12,8 @@ router.patch('/forms/status', asyncHandler(formController.updateStatuses))
 router.get('/forms/:formKey', asyncHandler(formController.getForm))
 router.put('/forms/:formKey', asyncHandler(formController.updateForm))
 router.put('/forms/:formKey/definition', asyncHandler(formController.saveDefinition))
+router.post('/forms/:formKey/publish', asyncHandler(formController.publishForm))
+router.post('/forms/:formKey/unpublish', asyncHandler(formController.unpublishForm))
 router.post('/forms/:formKey/duplicate', asyncHandler(formController.duplicate))
 router.delete('/forms/:formKey', asyncHandler(formController.removeForm))
 

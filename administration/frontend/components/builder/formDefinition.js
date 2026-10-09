@@ -46,6 +46,16 @@ export function fieldId() {
   return `f_${randId()}`
 }
 
+/**
+ * Today's date at local end-of-day, used as the default application deadline so
+ * a freshly created form closes at the end of the current day.
+ */
+export function defaultApplicationDeadline() {
+  const date = new Date()
+  date.setHours(23, 59, 0, 0)
+  return date.toISOString()
+}
+
 /** Short numeric suffix used for deduplicated field keys. */
 export function randomSuffix() {
   return String(Math.floor(Math.random() * 900) + 100)
@@ -63,7 +73,7 @@ export function createEmptyForm() {
     form_description: '',
     form_type: 'Recruitment',
     opening_time: null,
-    closing_time: null,
+    closing_time: defaultApplicationDeadline(),
     status: 'DRAFT',
     settings: {
       allow_multiple_submissions: false,

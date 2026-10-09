@@ -33,6 +33,10 @@ export const formService = {
 
   duplicate: (formKey) => unwrap(apiClient.post(`${BASE}/${encodeURIComponent(formKey)}/duplicate`)),
 
+  publish: (formKey) => unwrap(apiClient.post(`${BASE}/${encodeURIComponent(formKey)}/publish`)),
+
+  unpublish: (formKey) => unwrap(apiClient.post(`${BASE}/${encodeURIComponent(formKey)}/unpublish`)),
+
   setStatuses: (formIds, status) =>
     unwrap(apiClient.patch(`${BASE}/status`, { form_ids: formIds, status })),
 

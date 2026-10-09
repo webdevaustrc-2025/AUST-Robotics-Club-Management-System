@@ -350,6 +350,59 @@ export async function setFormStatuses(formIds = [], status) {
   return { updated: updated.length, status }
 }
 
+/**
+ * Publishes a form so applicants can respond.
+ *
+ * Guards: the form must exist, hold at least one active field, and not have a
+ * deadline that has already passed. The opening time is stamped on first publish
+ * and the deadline is preserved as-is.
+ */
+export async function publishForm(formKey) {
+  return withTransaction(async (client) => {
+    const snapshot = await repo.findFormForSave(formKey, client)
+    if (!snapshot) throw ApiError.notFound(`Form "${formKey}" was not found.`)
+
+    const { form } = snapshot
+    const activeFields = snapshot.fields.filter((field) => field.status === 'ACTIVE')
+
+    if (activeFields.length === 0) {
+      throw ApiError.badRequest('Add at least one field before publishing this form.', [
+        { field: 'fields', message: 'A form needs at least one active field to be published' },
+      ])
+    }
+
+    if (form.closing_time && new Date(form.closing_time).getTime() < Date.now()) {
+      throw ApiError.badRequest(
+        'The application deadline has already passed. Update it before publishing.',
+        [{ field: 'closing_time', message: 'closing_time must be in the future' }],
+      )
+    }
+
+    const published = await repo.activateForm(form.form_id, client)
+
+    return toFormSummary({
+      ...published,
+      field_count: activeFields.length,
+      response_count: form.response_count ?? 0,
+    })
+  })
+}
+
+/** Unpublishes a form by closing it, preserving its schedule and history. */
+export async function unpublishForm(formKey) {
+  return withTransaction(async (client) => {
+    const existing = await repo.findFormByKey(formKey, client)
+    if (!existing) throw ApiError.notFound(`Form "${formKey}" was not found.`)
+
+    const updated = await repo.setFormStatus(existing.form_id, 'CLOSED', client)
+    return toFormSummary({
+      ...updated,
+      field_count: existing.field_count ?? 0,
+      response_count: existing.response_count ?? 0,
+    })
+  })
+}
+
 /** Copies a form definition into a new draft with a free key. */
 export async function duplicateForm(formKey) {
   return withTransaction(async (client) => {
@@ -373,5 +426,7 @@ export default {
   saveFormDefinition,
   deleteForm,
   setFormStatuses,
+  publishForm,
+  unpublishForm,
   duplicateForm,
 }
