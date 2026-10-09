@@ -1,0 +1,179 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Check, ChevronsUpDown } from 'lucide-react'
+import cn from '../../utils/cn.js'
+
+const TRIGGER =
+  'flex min-h-9 w-full items-center justify-between gap-2 rounded-[3px] border border-edge-strong bg-surface-2 px-2.5 py-1.5 text-left text-xs transition-colors duration-base ease-standard outline-none focus-visible:border-brand-500'
+
+/**
+ * Single-select combobox modelled on the shadcn "select" pattern, rebuilt with
+ * AUSTRC design tokens (no external UI dependency). Mirrors MultiSelect.
+ *
+ * Controlled via `value`/`onChange`, or uncontrolled when `value` is omitted.
+ * `disabled` renders a static, non-interactive trigger for builder previews.
+ */
+function SingleSelect({
+  options = [],
+  value,
+  defaultValue = '',
+  onChange,
+  placeholder = 'Select an option...',
+  emptyText = 'No options found.',
+  disabled = false,
+  className,
+}) {
+  const isControlled = value !== undefined
+  const [internalValue, setInternalValue] = useState(defaultValue)
+  const selectedValue = isControlled ? value : internalValue
+
+  const [open, setOpen] = useState(false)
+  const [coords, setCoords] = useState(null)
+
+  const triggerRef = useRef(null)
+  const popoverRef = useRef(null)
+
+  const activeOptions = useMemo(
+    () => options.filter((option) => option.is_active !== false),
+    [options],
+  )
+
+  const selectedOption = useMemo(
+    () => activeOptions.find((option) => option.value === selectedValue) || null,
+    [activeOptions, selectedValue],
+  )
+
+  const updatePosition = useCallback(() => {
+    const el = triggerRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    const estimatedHeight = 280
+    const openUp =
+      rect.bottom + estimatedHeight > window.innerHeight && rect.top > estimatedHeight
+    setCoords({
+      left: rect.left,
+      top: openUp ? Math.max(8, rect.top - estimatedHeight - 4) : rect.bottom + 4,
+      width: rect.width,
+    })
+  }, [])
+
+  const close = useCallback(() => {
+    setOpen(false)
+  }, [])
+
+  useLayoutEffect(() => {
+    if (open) updatePosition()
+  }, [open, updatePosition])
+
+  useEffect(() => {
+    if (!open) return
+
+    const handlePointerDown = (event) => {
+      if (triggerRef.current?.contains(event.target)) return
+      if (popoverRef.current?.contains(event.target)) return
+      close()
+    }
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') close()
+    }
+
+    document.addEventListener('mousedown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    window.addEventListener('resize', updatePosition)
+    window.addEventListener('scroll', updatePosition, true)
+
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('resize', updatePosition)
+      window.removeEventListener('scroll', updatePosition, true)
+    }
+  }, [open, close, updatePosition])
+
+  useEffect(() => {
+    if (open) triggerRef.current?.focus()
+  }, [open])
+
+  const commit = (next) => {
+    if (!isControlled) setInternalValue(next)
+    onChange?.(next)
+  }
+
+  const selectOption = (optionValue) => {
+    if (disabled) return
+    commit(optionValue)
+    close()
+  }
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        role="combobox"
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        disabled={disabled}
+        onClick={() => {
+          if (disabled) return
+          if (open) close()
+          else setOpen(true)
+        }}
+        className={cn(TRIGGER, disabled && 'cursor-default', className)}
+      >
+        {selectedOption ? (
+          <span className="min-w-0 flex-1 truncate text-ink">{selectedOption.label}</span>
+        ) : (
+          <span className="flex-1 truncate text-faint">{placeholder}</span>
+        )}
+        <ChevronsUpDown className="ml-1 size-3.5 shrink-0 text-subtle" aria-hidden="true" />
+      </button>
+
+      {open &&
+        coords &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            style={{ position: 'fixed', left: coords.left, top: coords.top, width: coords.width }}
+            className="z-80 overflow-hidden border border-edge bg-surface-2 shadow-lg"
+          >
+            <div role="listbox" className="max-h-56 overflow-y-auto p-1">
+              {activeOptions.length === 0 ? (
+                <p className="px-2 py-6 text-center text-xs text-subtle">{emptyText}</p>
+              ) : (
+                activeOptions.map((option) => {
+                  const isSelected = option.value === selectedValue
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      onClick={() => selectOption(option.value)}
+                      className={cn(
+                        'flex w-full items-center gap-2 rounded-[3px] px-2 py-1.5 text-left text-xs transition-colors duration-fast',
+                        isSelected ? 'text-ink' : 'text-muted',
+                        'hover:bg-surface-hover',
+                      )}
+                    >
+                      <Check
+                        className={cn(
+                          'size-3.5 shrink-0 text-brand-400',
+                          isSelected ? 'opacity-100' : 'opacity-0',
+                        )}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{option.label}</span>
+                    </button>
+                  )
+                })
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
+  )
+}
+
+export default SingleSelect

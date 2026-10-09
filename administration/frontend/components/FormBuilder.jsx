@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, Check, Eye, EyeOff, FileCheck, Layers, Plus, Rocket, Save, Trash2, Upload, X } from 'lucide-react'
+import { AlertTriangle, Check, Eye, EyeOff, FileCheck, Layers, Link2, Plus, Rocket, Save, Trash2, X } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router-dom'
 import Button from '../../../shared-features/frontend/components/Button.jsx'
+import Badge from '../../../shared-features/frontend/components/Badge.jsx'
 import Loader from '../../../shared-features/frontend/components/Loader.jsx'
 import Modal from '../../../shared-features/frontend/components/Modal.jsx'
 import useMediaQuery from '../../../shared-features/frontend/hooks/useMediaQuery.js'
 import formService, { getErrorMessage } from '../services/formService.js'
+import PublishSuccessModal from './PublishSuccessModal.jsx'
 import cn from '../utils/cn.js'
 import CanvasFieldItem from './builder/CanvasFieldItem.jsx'
 import ComponentPalette from './builder/ComponentPalette.jsx'
 import DateTimeInput from './DateTimeInput.jsx'
-import MultiSelect from './builder/MultiSelect.jsx'
+import PublicFieldControl from './PublicFieldControl.jsx'
 import FieldInspector from './builder/FieldInspector.jsx'
 import Switch from './builder/Switch.jsx'
 import {
@@ -39,77 +41,6 @@ const TAB_BUTTON = (active) =>
     active ? 'bg-gradient-to-r from-brand-700 to-brand-500 text-white shadow-sm shadow-brand-700/30' : 'text-subtle hover:text-muted',
   )
 
-/** Minimal read-only control used by the applicant preview modal. */
-function StaticFieldControl({ field }) {
-  const inputCls =
-    'h-11 w-full rounded-[3px] border border-edge-strong bg-surface-2 px-3.5 text-sm text-ink placeholder:text-subtle transition-colors duration-base ease-standard read-only:cursor-default'
-
-  switch (field.field_type) {
-    case 'text':
-    case 'number':
-    case 'date':
-      return <input type={field.field_type} readOnly tabIndex={-1} className={inputCls} placeholder={field.placeholder} />
-    case 'textarea':
-      return (
-        <textarea
-          readOnly
-          tabIndex={-1}
-          rows={4}
-          className="w-full rounded-[3px] border border-edge-strong bg-surface-2 p-3.5 text-sm text-ink placeholder:text-subtle"
-          placeholder={field.placeholder}
-        />
-      )
-    case 'select':
-      return (
-        <select
-          readOnly
-          tabIndex={-1}
-          className={cn(inputCls, 'appearance-none pr-9 text-muted')}
-          defaultValue=""
-        >
-          <option disabled>{field.placeholder || 'Select an option...'}</option>
-          {(field.options || []).map((opt) => (
-            <option key={opt.id} value={opt.value} className="bg-surface-2 text-ink">
-              {opt.label}
-            </option>
-          ))}
-        </select>
-      )
-    case 'checkbox':
-      return (
-        <label className="flex cursor-default items-center gap-3 rounded-[3px] border border-edge bg-surface-2 px-3.5 py-3 text-sm text-muted">
-          <span className="grid size-4.5 shrink-0 place-items-center rounded-[3px] border border-edge-strong bg-surface-3">
-            <Check className="size-3 text-transparent" aria-hidden="true" />
-          </span>
-          {field.placeholder || 'I confirm and agree to this condition'}
-        </label>
-      )
-    case 'multi-select':
-      return (
-        <MultiSelect
-          options={field.options || []}
-          placeholder={field.placeholder || 'Select options...'}
-        />
-      )
-    case 'file':
-      return (
-        <div className="flex flex-col items-center justify-center rounded-[3px] border border-dashed border-edge-strong bg-surface-2/60 p-6 text-center">
-          <Upload className="mb-2 size-5 text-brand-400" aria-hidden="true" />
-          <p className="text-sm font-medium text-muted">
-            {field.placeholder || 'Drag and drop file here, or browse from computer'}
-          </p>
-          <p className="mt-1 text-xs text-faint">
-            Supports{' '}
-            {field.validation_rule?.allowed_file_types?.join(', ') || 'PDF, DOCX, PNG'} · Max{' '}
-            {field.validation_rule?.max_file_size_mb || 10}MB
-          </p>
-        </div>
-      )
-    default:
-      return null
-  }
-}
-
 const PALETTE_FIRST_ITEM = { type: 'text', label: 'Single line' }
 
 // Must match `adm_forms.status` values accepted by the backend validator.
@@ -137,12 +68,14 @@ function FormBuilder() {
   const [fieldToDelete, setFieldToDelete] = useState(null)
   const [deleting, setDeleting] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
+  const [previewStep, setPreviewStep] = useState(0)
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(() => !isCreate)
   const [loadError, setLoadError] = useState(null)
   const [saveError, setSaveError] = useState(null)
   const [publishing, setPublishing] = useState(false)
   const [publishNotice, setPublishNotice] = useState(null)
+  const [publishModal, setPublishModal] = useState(null)
   const [dragFieldId, setDragFieldId] = useState(null)
   const [dragOverFieldId, setDragOverFieldId] = useState(null)
 
@@ -193,6 +126,16 @@ function FormBuilder() {
         .filter((f) => (f.step_index ?? 0) === currentStep && f.status === 'ACTIVE')
         .sort((a, b) => a.sort_order - b.sort_order),
     [fields, currentStep],
+  )
+
+  const previewCurrentStep = Math.min(previewStep, Math.max(steps.length - 1, 0))
+
+  const previewStepFields = useMemo(
+    () =>
+      fields
+        .filter((f) => (f.step_index ?? 0) === previewCurrentStep && f.status === 'ACTIVE')
+        .sort((a, b) => a.sort_order - b.sort_order),
+    [fields, previewCurrentStep],
   )
 
   const selectedField = useMemo(
@@ -428,11 +371,12 @@ function FormBuilder() {
         : await formService.publish(form.form_key)
 
       setForm((prev) => ({ ...prev, status: updated.status }))
-      setPublishNotice(
-        wasActive
-          ? `"${updated.form_name}" is no longer accepting responses.`
-          : `"${updated.form_name}" is now live and accepting responses.`,
-      )
+
+      if (wasActive) {
+        setPublishNotice(`"${updated.form_name}" is no longer accepting responses.`)
+      } else {
+        setPublishModal({ form_key: form.form_key, form_name: updated.form_name })
+      }
     } catch (error) {
       setSaveError(getErrorMessage(error))
     } finally {
@@ -486,6 +430,19 @@ function FormBuilder() {
 
         {/* Right actions */}
         <div className="flex items-center gap-2.5 md:flex-1 md:justify-end md:mr-5">
+          {!isCreate && form.status === 'ACTIVE' && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setPublishModal({ form_key: form.form_key, form_name: form.form_name })}
+              className="text-xs"
+              title="Copy the public fill link"
+            >
+              <Link2 className="size-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Public link</span>
+            </Button>
+          )}
+
           <Button
             variant="secondary"
             size="sm"
@@ -964,53 +921,72 @@ function FormBuilder() {
         </div>
       </Modal>
 
-      {/* Live applicant preview */}
+      {/* Publish success — offers the public link once a form goes live */}
+      <PublishSuccessModal
+        formKey={publishModal?.form_key}
+        formName={publishModal?.form_name}
+        onClose={() => setPublishModal(null)}
+      />
+
+      {/* Live applicant preview — rendered with the same controls as the published form */}
       <Modal
         isOpen={previewOpen}
         onClose={() => setPreviewOpen(false)}
         title={`Live Applicant Preview — ${form.form_name || 'Untitled form'}`}
         size="lg"
       >
-        <div className="space-y-8">
-          {steps.map((stepName, idx) => {
-            const stepFields = fields
-              .filter((f) => (f.step_index ?? 0) === idx && f.status === 'ACTIVE')
-              .sort((a, b) => a.sort_order - b.sort_order)
-            if (stepFields.length === 0) return null
-            return (
-              <section key={idx} className={cn('border-b border-edge-subtle pb-8', idx === 0 ? 'pt-1' : '')}>
-                <div className="mb-5 flex items-center gap-3">
-                  <span className="grid size-7 shrink-0 place-items-center rounded-full bg-gradient-to-br from-brand-500 to-brand-700 font-display text-xs font-bold text-white shadow-md shadow-brand-700/40">
-                    {idx + 1}
-                  </span>
-                  <div>
-                    <h3 className="font-display text-sm font-bold text-ink">
-                      Step {idx + 1} — {stepName}
-                    </h3>
-                    <p className="text-[11px] leading-none text-subtle">{stepFields.length} question{stepFields.length !== 1 ? 's' : ''}</p>
-                  </div>
-                </div>
-                <div className="space-y-5">
-                  {stepFields.map((field) => (
-                    <div key={field.id}>
-                      <label className="mb-1.5 block text-sm font-medium text-muted">
-                        {field.label}
-                        {field.required_flag && <span className="ml-1 text-danger">*</span>}
-                      </label>
-                      <StaticFieldControl field={field} />
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )
-          })}
-          <div className="space-y-3 pt-1">
-            <Button variant="primary" size="lg" block disabled className="text-sm">
-              Submit application
-            </Button>
-            <p className="text-center text-[11px] text-faint">
-              This is a live preview of what applicants will see.
-            </p>
+        <div className="rounded-md border border-edge bg-surface-1 shadow-sm">
+          <div className="border-b border-edge-subtle px-6 py-6 sm:px-8">
+            {form.closing_time && (
+              <Badge variant="neutral">
+                Closes{' '}
+                {new Date(form.closing_time).toLocaleDateString('en-GB', {
+                  day: '2-digit',
+                  month: 'short',
+                  year: 'numeric',
+                })}
+              </Badge>
+            )}
+            <h1 className="mt-3 font-display text-2xl font-bold tracking-tight text-ink">
+              {form.form_name || 'Untitled form'}
+            </h1>
+            {form.form_description && (
+              <p className="mt-2 max-w-prose text-sm leading-relaxed text-subtle">
+                {form.form_description}
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-6 px-6 py-8 sm:px-8">
+            {steps.length > 1 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto rounded-[3px] border border-edge bg-surface-2/40 p-1.5">
+                {steps.map((stepName, idx) => {
+                  const isCurrent = previewCurrentStep === idx
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setPreviewStep(idx)}
+                      aria-current={isCurrent ? 'step' : undefined}
+                      className={cn(
+                        'flex shrink-0 items-center gap-2 rounded-[3px] px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-all duration-base ease-standard',
+                        isCurrent
+                          ? 'bg-gradient-to-r from-brand-700 to-brand-500 text-white shadow-sm shadow-brand-700/30'
+                          : 'text-subtle hover:bg-surface-hover hover:text-muted',
+                      )}
+                    >
+                      <span>Step {idx + 1}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+
+            <div className="space-y-6">
+              {previewStepFields.map((field) => (
+                <PublicFieldControl key={field.id} field={field} value={undefined} onChange={() => {}} disabled />
+              ))}
+            </div>
           </div>
         </div>
       </Modal>

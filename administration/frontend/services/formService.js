@@ -18,6 +18,11 @@ export function getErrorMessage(error) {
   return error?.message || 'The request could not be completed.'
 }
 
+/** The shareable applicant URL for a published form. */
+export function getPublicUrl(formKey) {
+  return `${window.location.origin}/apply/${encodeURIComponent(formKey)}`
+}
+
 export const formService = {
   list: () => unwrap(apiClient.get(BASE)),
 
@@ -36,6 +41,12 @@ export const formService = {
   publish: (formKey) => unwrap(apiClient.post(`${BASE}/${encodeURIComponent(formKey)}/publish`)),
 
   unpublish: (formKey) => unwrap(apiClient.post(`${BASE}/${encodeURIComponent(formKey)}/unpublish`)),
+
+  /** Public fill endpoints — no authentication required on the backend. */
+  getPublic: (formKey) => unwrap(apiClient.get(`${BASE}/${encodeURIComponent(formKey)}/public`)),
+
+  submitPublic: (formKey, payload) =>
+    unwrap(apiClient.post(`${BASE}/${encodeURIComponent(formKey)}/submissions`, payload)),
 
   setStatuses: (formIds, status) =>
     unwrap(apiClient.patch(`${BASE}/status`, { form_ids: formIds, status })),

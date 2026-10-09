@@ -1,4 +1,5 @@
 import * as formService from '../services/formService.js'
+import * as submissionService from '../services/submissionService.js'
 import ApiError from '../../../shared-features/backend/errors/ApiError.js'
 
 /**
@@ -71,6 +72,22 @@ async function unpublishForm(req, res) {
   send(res, 200, { data: await formService.unpublishForm(req.params.formKey) })
 }
 
+/**
+ * GET /api/administration/forms/:formKey/public — applicant-facing definition.
+ * Intentionally unauthenticated; only active, open forms are returned.
+ */
+async function getPublicForm(req, res) {
+  send(res, 200, { data: await submissionService.getPublicForm(req.params.formKey) })
+}
+
+/**
+ * POST /api/administration/forms/:formKey/submissions — public response intake.
+ * Intentionally unauthenticated; the service enforces fillable state.
+ */
+async function submitPublicForm(req, res) {
+  send(res, 201, { data: await submissionService.submitPublicForm(req.params.formKey, req.body) })
+}
+
 export default {
   listForms,
   getForm,
@@ -82,4 +99,6 @@ export default {
   updateStatuses,
   publishForm,
   unpublishForm,
+  getPublicForm,
+  submitPublicForm,
 }

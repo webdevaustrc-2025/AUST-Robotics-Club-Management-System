@@ -26,6 +26,7 @@ import Badge from '../../../shared-features/frontend/components/Badge.jsx'
 import Button from '../../../shared-features/frontend/components/Button.jsx'
 import Modal from '../../../shared-features/frontend/components/Modal.jsx'
 import formService, { getErrorMessage } from '../services/formService.js'
+import PublishSuccessModal from '../components/PublishSuccessModal.jsx'
 import { defaultApplicationDeadline } from '../components/builder/formDefinition.js'
 import DateTimeInput from '../components/DateTimeInput.jsx'
 import cn from '../utils/cn.js'
@@ -62,6 +63,7 @@ function FormManagement() {
   const [activeMenuId, setActiveMenuId] = useState(null)
   const [previewForm, setPreviewForm] = useState(null)
   const [deleteForm, setDeleteForm] = useState(null)
+  const [publishedForm, setPublishedForm] = useState(null)
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   const [toastMessage, setToastMessage] = useState(null)
 
@@ -182,18 +184,6 @@ function FormManagement() {
     })
   }
 
-  // Action: Copy Shareable Public Link
-  const handleCopyLink = (formKey) => {
-    const url = `${window.location.origin}/administration/forms/${formKey}/responses`
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(url)
-      showToast(`Public link copied for "${formKey}"`)
-    } else {
-      showToast(`Link: ${url}`)
-    }
-    setActiveMenuId(null)
-  }
-
   // Action: Duplicate Form
   const handleDuplicateForm = async (form) => {
     setActiveMenuId(null)
@@ -234,8 +224,14 @@ function FormManagement() {
       }
 
       if (errors.length === 0) {
-        showToast(`Published ${updates.size} form(s)`)
-        setSelectedIds(new Set())
+        if (updates.size === 1) {
+          setSelectedIds(new Set())
+          const [single] = [...updates.values()]
+          setPublishedForm(single)
+        } else {
+          showToast(`Published ${updates.size} form(s)`)
+          setSelectedIds(new Set())
+        }
       } else if (updates.size > 0) {
         showToast(
           `Published ${updates.size} form(s); ${errors.length} could not be published: ${errors[0]}`,
@@ -634,7 +630,13 @@ function FormManagement() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleCopyLink(form.form_key)}
+                              onClick={() => {
+                                setActiveMenuId(null)
+                                setPublishedForm({
+                                  form_key: form.form_key,
+                                  form_name: form.form_name,
+                                })
+                              }}
                               className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-xs text-ink hover:bg-surface-3"
                             >
                               <Share2 className="size-3.5 text-info" />
@@ -806,7 +808,12 @@ function FormManagement() {
                           <code className="text-[10px] font-mono text-faint">{form.form_key}</code>
                           <button
                             type="button"
-                            onClick={() => handleCopyLink(form.form_key)}
+                            onClick={() =>
+                              setPublishedForm({
+                                form_key: form.form_key,
+                                form_name: form.form_name,
+                              })
+                            }
                             title="Copy link"
                             className="text-faint hover:text-ink"
                           >
@@ -1001,6 +1008,13 @@ function FormManagement() {
         </div>
       </Modal>
 
+      {/* Publish success — shows the public fill link */}
+      <PublishSuccessModal
+        formKey={publishedForm?.form_key}
+        formName={publishedForm?.form_name}
+        onClose={() => setPublishedForm(null)}
+      />
+
       {/* Modal 2: Quick Form Preview */}
       {previewForm && (
         <Modal
@@ -1054,7 +1068,12 @@ function FormManagement() {
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => handleCopyLink(previewForm.form_key)}
+                onClick={() =>
+                  setPublishedForm({
+                    form_key: previewForm.form_key,
+                    form_name: previewForm.form_name,
+                  })
+                }
                 className="text-xs"
               >
                 <Share2 className="size-3.5" />

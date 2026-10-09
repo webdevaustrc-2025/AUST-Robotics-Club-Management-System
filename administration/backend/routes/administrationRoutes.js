@@ -14,6 +14,8 @@ router.put('/forms/:formKey', asyncHandler(formController.updateForm))
 router.put('/forms/:formKey/definition', asyncHandler(formController.saveDefinition))
 router.post('/forms/:formKey/publish', asyncHandler(formController.publishForm))
 router.post('/forms/:formKey/unpublish', asyncHandler(formController.unpublishForm))
+router.get('/forms/:formKey/public', asyncHandler(formController.getPublicForm))
+router.post('/forms/:formKey/submissions', asyncHandler(formController.submitPublicForm))
 router.post('/forms/:formKey/duplicate', asyncHandler(formController.duplicate))
 router.delete('/forms/:formKey', asyncHandler(formController.removeForm))
 

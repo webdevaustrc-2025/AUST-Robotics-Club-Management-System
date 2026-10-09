@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, ChevronsUpDown, Search, X } from 'lucide-react'
+import { Check, ChevronsUpDown, X } from 'lucide-react'
 import cn from '../../utils/cn.js'
 
 const TRIGGER =
@@ -31,12 +31,10 @@ function MultiSelect({
   )
 
   const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
   const [coords, setCoords] = useState(null)
 
   const triggerRef = useRef(null)
   const popoverRef = useRef(null)
-  const searchRef = useRef(null)
 
   const activeOptions = useMemo(
     () => options.filter((option) => option.is_active !== false),
@@ -49,16 +47,6 @@ function MultiSelect({
     () => activeOptions.filter((option) => selectedSet.has(option.value)),
     [activeOptions, selectedSet],
   )
-
-  const filteredOptions = useMemo(() => {
-    const needle = query.trim().toLowerCase()
-    if (!needle) return activeOptions
-    return activeOptions.filter(
-      (option) =>
-        (option.label || '').toLowerCase().includes(needle) ||
-        (option.value || '').toLowerCase().includes(needle),
-    )
-  }, [activeOptions, query])
 
   const updatePosition = useCallback(() => {
     const el = triggerRef.current
@@ -76,7 +64,6 @@ function MultiSelect({
 
   const close = useCallback(() => {
     setOpen(false)
-    setQuery('')
   }, [])
 
   useLayoutEffect(() => {
@@ -109,7 +96,7 @@ function MultiSelect({
   }, [open, close, updatePosition])
 
   useEffect(() => {
-    if (open) searchRef.current?.focus()
+    if (open) triggerRef.current?.focus()
   }, [open])
 
   const commit = (next) => {
@@ -182,25 +169,13 @@ function MultiSelect({
           <div
             ref={popoverRef}
             style={{ position: 'fixed', left: coords.left, top: coords.top, width: coords.width }}
-            className="z-80 overflow-hidden rounded-md border border-edge bg-surface-2 shadow-lg"
+            className="z-80 overflow-hidden border border-edge bg-surface-2 shadow-lg"
           >
-            <div className="flex items-center gap-2 border-b border-edge-subtle px-2.5">
-              <Search className="size-3.5 shrink-0 text-subtle" aria-hidden="true" />
-              <input
-                ref={searchRef}
-                type="text"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search..."
-                className="h-9 w-full bg-transparent text-xs text-ink placeholder:text-faint outline-none"
-              />
-            </div>
-
             <div role="listbox" className="max-h-56 overflow-y-auto p-1">
-              {filteredOptions.length === 0 ? (
+              {activeOptions.length === 0 ? (
                 <p className="px-2 py-6 text-center text-xs text-subtle">{emptyText}</p>
               ) : (
-                filteredOptions.map((option) => {
+                activeOptions.map((option) => {
                   const isSelected = selectedSet.has(option.value)
                   return (
                     <button

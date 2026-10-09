@@ -1,0 +1,158 @@
+import { query } from '../../../shared-features/backend/database/db.js'
+
+/**
+ * Data access for public form filling (`adm_form_submissions`,
+ * `adm_form_answers`, `adm_form_answer_options`).
+ *
+ * Every query is parameterized and scoped to the Administration module. The
+ * public fill path only ever reads `ACTIVE` + `VISIBLE` fields, so the builder
+ * definition endpoint and the public definition endpoint can stay separate.
+ */
+
+/** Returns a form and only its fillable (active, visible) fields with options. */
+export async function findFillableForm(formKey, client = { query }) {
+  const { rows } = await client.query(
+    `SELECT
+       f.form_id,
+       f.form_key,
+       f.form_name,
+       f.form_description,
+       f.form_type,
+       f.opening_time,
+       f.closing_time,
+       f.status,
+       f.settings,
+       COALESCE(
+         (
+           SELECT jsonb_agg(
+             jsonb_build_object(
+               'field_id', fld.field_id,
+               'field_key', fld.field_key,
+               'label', fld.label,
+               'field_type', fld.field_type,
+               'validation_rule', fld.validation_rule,
+               'sort_order', fld.sort_order,
+               'required_flag', fld.required_flag,
+               'options', COALESCE(
+                 (
+                   SELECT jsonb_agg(
+                     jsonb_build_object(
+                       'field_option_id', opt.field_option_id,
+                       'option_value', opt.option_value,
+                       'option_label', opt.option_label,
+                       'sort_order', opt.sort_order
+                     ) ORDER BY opt.sort_order ASC, opt.field_option_id ASC
+                   )
+                   FROM adm_form_field_options opt
+                   WHERE opt.field_id = fld.field_id AND opt.active = TRUE
+                 ),
+                 '[]'::jsonb
+               )
+             ) ORDER BY fld.sort_order ASC, fld.field_id ASC
+           )
+           FROM adm_form_fields fld
+           WHERE fld.form_id = f.form_id
+             AND fld.status = 'ACTIVE'
+             AND fld.visibility = 'VISIBLE'
+         ),
+         '[]'::jsonb
+       ) AS fields
+     FROM adm_forms f
+     WHERE f.form_key = $1`,
+    [formKey],
+  )
+
+  const row = rows[0]
+  if (!row) return null
+  return { form: row, fields: row.fields || [] }
+}
+
+/** Inserts one public submission and returns the stored row. */
+export async function insertSubmission(
+  { formId, applicantName, applicantEmail, submissionNumber },
+  client,
+) {
+  const { rows } = await client.query(
+    `INSERT INTO adm_form_submissions (
+       form_id,
+       submission_number,
+       applicant_name_snapshot,
+       applicant_email_snapshot,
+       status,
+       submitted_at
+     )
+     VALUES ($1, $2, $3, $4, 'SUBMITTED', CURRENT_TIMESTAMP)
+     RETURNING *`,
+    [formId, submissionNumber, applicantName ?? null, applicantEmail ?? null],
+  )
+  return rows[0]
+}
+
+/**
+ * True when a prior submission already carries the same snapshot email. Used
+ * only when the form settings forbid duplicate submissions.
+ */
+export async function submissionExistsForEmail(formId, email, client = { query }) {
+  const { rows } = await client.query(
+    `SELECT 1
+       FROM adm_form_submissions
+      WHERE form_id = $1 AND applicant_email_snapshot = $2
+      LIMIT 1`,
+    [formId, email],
+  )
+  return rows.length > 0
+}
+
+/**
+ * Inserts every answer of one submission in a single statement.
+ * Snapshot columns keep the response readable even if the form changes later.
+ */
+export async function insertAnswers(submissionId, answers, client) {
+  if (answers.length === 0) return []
+
+  const { rows } = await client.query(
+    `INSERT INTO adm_form_answers (
+       submission_id, field_id, value_text, value_number, value_date, value_json,
+       field_key_snapshot, field_label_snapshot, field_type_snapshot
+     )
+     SELECT $1, d.field_id, d.value_text, d.value_number, d.value_date, d.value_json,
+            d.field_key_snapshot, d.field_label_snapshot, d.field_type_snapshot
+       FROM unnest(
+             $2::bigint[], $3::text[], $4::numeric[], $5::date[], $6::jsonb[],
+             $7::text[], $8::text[], $9::text[]
+           ) AS d(
+             field_id, value_text, value_number, value_date, value_json,
+             field_key_snapshot, field_label_snapshot, field_type_snapshot
+           )
+     RETURNING *`,
+    [
+      submissionId,
+      answers.map((a) => a.field_id),
+      answers.map((a) => (a.value_text ?? null)),
+      answers.map((a) => (Number.isFinite(a.value_number) ? String(a.value_number) : null)),
+      answers.map((a) => (a.value_date ?? null)),
+      answers.map((a) => JSON.stringify(a.value_json ?? null)),
+      answers.map((a) => a.field_key_snapshot),
+      answers.map((a) => a.field_label_snapshot),
+      answers.map((a) => a.field_type_snapshot),
+    ],
+  )
+  return rows
+}
+
+/** Links selected options to answers for select / multi-select fields. */
+export async function insertAnswerOptions(entries, client) {
+  if (entries.length === 0) return []
+
+  const { rows } = await client.query(
+    `INSERT INTO adm_form_answer_options (answer_id, field_option_id)
+     SELECT d.answer_id, d.field_option_id
+       FROM unnest($1::bigint[], $2::bigint[]) AS d(answer_id, field_option_id)
+     RETURNING *`,
+    [entries.map((e) => e.answer_id), entries.map((e) => e.field_option_id)],
+  )
+  return rows
+}
+
+/** Convenience wrapper used by read-only paths. */
+export { query }

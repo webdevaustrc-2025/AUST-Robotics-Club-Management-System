@@ -2,13 +2,13 @@ import { memo } from 'react'
 import {
   Calendar,
   Check,
-  ChevronDown as CaretDown,
   GripVertical,
   Trash2,
   Upload,
 } from 'lucide-react'
 import cn from '../../utils/cn.js'
 import MultiSelect from './MultiSelect.jsx'
+import SingleSelect from './SingleSelect.jsx'
 
 const PREVIEW_INPUT =
   'flex h-9 w-full items-center rounded-[3px] border border-edge-strong bg-surface-2 px-3 text-xs text-faint'
@@ -69,10 +69,11 @@ function CanvasFieldItem({
         )
       case 'select':
         return (
-          <div className={cn(PREVIEW_INPUT, 'justify-between text-muted')}>
-            <span>{field.placeholder || 'Select an option...'}</span>
-            <CaretDown className="size-3.5 text-subtle" aria-hidden="true" />
-          </div>
+          <SingleSelect
+            options={options}
+            disabled
+            placeholder={field.placeholder || 'Select an option...'}
+          />
         )
       case 'checkbox':
         return (

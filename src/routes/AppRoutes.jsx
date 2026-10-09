@@ -8,6 +8,7 @@ import ProtectedRoute from '../../shared-features/frontend/auth/ProtectedRoute.j
 import Loader from '../../shared-features/frontend/components/Loader.jsx'
 import eventRoutes from '../../event-management/frontend/routes/eventRoutes.jsx'
 import administrationRoutes from '../../administration/frontend/routes/administrationRoutes.jsx'
+import PublicFormPage from '../../administration/frontend/pages/PublicFormPage.jsx'
 
 // Authenticated surfaces load on demand so the public landing stays lightweight.
 const Dashboard = lazy(() => import('../pages/Dashboard.jsx'))
@@ -19,6 +20,7 @@ function AppRoutes() {
       <Route element={<AuthLayout />}>
         <Route index element={<Landing />} />
         <Route path="login" element={<Login />} />
+        <Route path="apply/:formKey" element={<PublicFormPage />} />
       </Route>
 
       {/* Authenticated */}
