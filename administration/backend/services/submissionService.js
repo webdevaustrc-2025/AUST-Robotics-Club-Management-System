@@ -147,6 +147,63 @@ function makeSubmissionNumber(formId) {
   return `SUB-${String(formId)}-${randomBytes(4).toString('hex').toUpperCase()}`
 }
 
+/** Projects one stored submission into the responses-hub shape. */
+function toResponseSubmission(submission) {
+  return {
+    submission_id: Number(submission.submission_id),
+    submission_number: submission.submission_number,
+    applicant_name_snapshot: submission.applicant_name_snapshot,
+    applicant_email_snapshot: submission.applicant_email_snapshot,
+    status: submission.status,
+    submitted_at: submission.submitted_at,
+    withdrawn_at: submission.withdrawn_at,
+    reviewed_at: submission.reviewed_at,
+    answers: (submission.answers || []).map((answer) => ({
+      answer_id: Number(answer.answer_id),
+      field_id: Number(answer.field_id),
+      field_key: answer.field_key,
+      label: answer.label,
+      field_type: answer.field_type,
+      value_text: answer.value_text,
+      value_number: answer.value_number != null ? Number(answer.value_number) : null,
+      value_date: answer.value_date,
+      value_json: answer.value_json,
+      file_id: answer.file_id != null ? Number(answer.file_id) : null,
+      options: answer.options || [],
+    })),
+  }
+}
+
+/** GET /forms/:formKey/responses — the administration responses hub. */
+export async function getFormResponses(formKey) {
+  const data = await submissionRepo.findFormResponses(formKey)
+  if (!data) {
+    throw ApiError.notFound(`Form "${formKey}" was not found.`)
+  }
+
+  const { form, submissions } = data
+  const byStatus = {}
+  for (const submission of submissions) {
+    const status = submission.status || 'SUBMITTED'
+    byStatus[status] = (byStatus[status] || 0) + 1
+  }
+
+  return {
+    form: {
+      form_id: Number(form.form_id),
+      form_key: form.form_key,
+      form_name: form.form_name,
+      form_description: form.form_description,
+      form_type: form.form_type,
+      opening_time: form.opening_time,
+      closing_time: form.closing_time,
+      status: form.status,
+    },
+    metrics: { total: submissions.length, by_status: byStatus },
+    submissions: submissions.map(toResponseSubmission),
+  }
+}
+
 /** GET /forms/:formKey/public — the applicant-facing definition. */
 export async function getPublicForm(formKey) {
   const snapshot = await submissionRepo.findFillableForm(formKey)
@@ -276,4 +333,4 @@ export async function submitPublicForm(formKey, body = {}) {
   })
 }
 
-export default { getPublicForm, submitPublicForm }
+export default { getPublicForm, submitPublicForm, getFormResponses }

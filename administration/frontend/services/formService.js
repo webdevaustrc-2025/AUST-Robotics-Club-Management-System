@@ -45,6 +45,10 @@ export const formService = {
   /** Public fill endpoints — no authentication required on the backend. */
   getPublic: (formKey) => unwrap(apiClient.get(`${BASE}/${encodeURIComponent(formKey)}/public`)),
 
+  /** Administration responses hub — form overview + submissions with answers. */
+  getResponses: (formKey) =>
+    unwrap(apiClient.get(`${BASE}/${encodeURIComponent(formKey)}/responses`)),
+
   submitPublic: (formKey, payload) =>
     unwrap(apiClient.post(`${BASE}/${encodeURIComponent(formKey)}/submissions`, payload)),
 

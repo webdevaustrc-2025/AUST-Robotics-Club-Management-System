@@ -154,5 +154,88 @@ export async function insertAnswerOptions(entries, client) {
   return rows
 }
 
+/**
+ * Returns a form and its submissions with their answers for the responses hub.
+ *
+ * Reads happen in two statements: the form lookup, then every submission for
+ * that form with each submission's answers aggregated (including the linked
+ * option labels from `adm_form_answer_options`) so the responses page can be
+ * rendered without additional round-trips.
+ */
+export async function findFormResponses(formKey) {
+  const formResult = await query(
+    `SELECT
+       form_id,
+       form_key,
+       form_name,
+       form_description,
+       form_type,
+       opening_time,
+       closing_time,
+       status,
+       created_at,
+       updated_at
+     FROM adm_forms
+     WHERE form_key = $1`,
+    [formKey],
+  )
+
+  const form = formResult.rows[0]
+  if (!form) return null
+
+  const { rows } = await query(
+    `SELECT
+       sub.submission_id,
+       sub.submission_number,
+       sub.applicant_name_snapshot,
+       sub.applicant_email_snapshot,
+       sub.status,
+       sub.submitted_at,
+       sub.withdrawn_at,
+       sub.reviewed_at,
+       sub.created_at,
+       COALESCE(
+         (
+           SELECT jsonb_agg(
+             jsonb_build_object(
+               'answer_id', ans.answer_id,
+               'field_id', ans.field_id,
+               'field_key', ans.field_key_snapshot,
+               'label', ans.field_label_snapshot,
+               'field_type', ans.field_type_snapshot,
+               'value_text', ans.value_text,
+               'value_number', ans.value_number,
+               'value_date', ans.value_date,
+               'value_json', ans.value_json,
+               'file_id', ans.file_id,
+               'options', COALESCE(
+                 (
+                   SELECT jsonb_agg(
+                            opt.option_label
+                            ORDER BY opt.sort_order ASC, opt.field_option_id ASC
+                          )
+                     FROM adm_form_answer_options ao
+                     JOIN adm_form_field_options opt
+                       ON opt.field_option_id = ao.field_option_id
+                    WHERE ao.answer_id = ans.answer_id
+                 ),
+                 '[]'::jsonb
+               )
+             ) ORDER BY ans.answer_id ASC
+           )
+           FROM adm_form_answers ans
+          WHERE ans.submission_id = sub.submission_id
+         ),
+         '[]'::jsonb
+       ) AS answers
+     FROM adm_form_submissions sub
+     WHERE sub.form_id = $1
+     ORDER BY sub.submitted_at DESC NULLS LAST, sub.submission_id DESC`,
+    [form.form_id],
+  )
+
+  return { form, submissions: rows }
+}
+
 /** Convenience wrapper used by read-only paths. */
 export { query }

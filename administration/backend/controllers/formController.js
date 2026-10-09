@@ -88,6 +88,11 @@ async function submitPublicForm(req, res) {
   send(res, 201, { data: await submissionService.submitPublicForm(req.params.formKey, req.body) })
 }
 
+/** GET /api/administration/forms/:formKey/responses — administration responses hub. */
+async function getFormResponses(req, res) {
+  send(res, 200, { data: await submissionService.getFormResponses(req.params.formKey) })
+}
+
 export default {
   listForms,
   getForm,
@@ -101,4 +106,5 @@ export default {
   unpublishForm,
   getPublicForm,
   submitPublicForm,
+  getFormResponses,
 }

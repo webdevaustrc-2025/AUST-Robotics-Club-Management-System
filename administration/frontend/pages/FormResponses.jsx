@@ -1,91 +1,44 @@
-import { useMemo } from 'react'
-import { ArrowLeft, CheckCircle2, Clock, FileText, Inbox, Search, XCircle } from 'lucide-react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
+import {
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Download,
+  FileText,
+  Inbox,
+  Search,
+  XCircle,
+} from 'lucide-react'
 import { useParams } from 'react-router-dom'
 import Badge from '../../../shared-features/frontend/components/Badge.jsx'
 import Button from '../../../shared-features/frontend/components/Button.jsx'
+import Loader from '../../../shared-features/frontend/components/Loader.jsx'
 import cn from '../utils/cn.js'
+import { formService, getErrorMessage } from '../services/formService.js'
 
-const DEMO_FORMS = {
-  'recruitment-2026': {
-    form_key: 'recruitment-2026',
-    form_name: 'General Member Recruitment 2026',
-    form_type: 'Recruitment',
-    status: 'ACTIVE',
-    opening_time: '2026-01-05T09:00:00Z',
-    closing_time: '2026-06-30T23:59:00Z',
-    description: 'Single-track application for new official AUSTRC club members.',
-  },
-  'workshop-2026': {
-    form_key: 'workshop-2026',
-    form_name: 'Robotics Workshop 2026',
-    form_type: 'Workshop',
-    status: 'ACTIVE',
-    opening_time: '2026-03-01T09:00:00Z',
-    closing_time: '2026-04-15T23:59:00Z',
-    description: 'Multi-step registration for the spring robotics workshop.',
-  },
-  'bootcamp-2026': {
-    form_key: 'bootcamp-2026',
-    form_name: 'Embedded Bootcamp 2026',
-    form_type: 'Bootcamp',
-    status: 'ACTIVE',
-    opening_time: '2026-05-10T09:00:00Z',
-    closing_time: '2026-06-01T23:59:00Z',
-    description: 'Hands-on embedded systems bootcamp with hardware kit.',
-  },
-  'subexec-recruitment-2025': {
-    form_key: 'subexec-recruitment-2025',
-    form_name: 'Sub-Executive Recruitment 2025',
-    form_type: 'Recruitment',
-    status: 'CLOSED',
-    opening_time: '2025-09-01T09:00:00Z',
-    closing_time: '2025-10-01T23:59:00Z',
-    description: 'Open positions for the 2025–2026 executive panel.',
-  },
-  'workshop-2025': {
-    form_key: 'workshop-2025',
-    form_name: 'Robotics Workshop 2025',
-    form_type: 'Workshop',
-    status: 'CLOSED',
-    opening_time: '2025-03-10T09:00:00Z',
-    closing_time: '2025-04-05T23:59:00Z',
-    description: 'Spring robotics workshop cohort two.',
-  },
-  'member-recruitment-2025': {
-    form_key: 'member-recruitment-2025',
-    form_name: 'General Member Recruitment 2025',
-    form_type: 'Recruitment',
-    status: 'CLOSED',
-    opening_time: '2025-01-10T09:00:00Z',
-    closing_time: '2025-04-30T23:59:00Z',
-    description: 'First cohort of the 2025 membership drive.',
-  },
+const STATUS_META = {
+  SUBMITTED: { badge: 'info', label: 'Submitted', icon: Inbox, accent: 'text-info' },
+  DRAFT: { badge: 'neutral', label: 'Draft', icon: FileText, accent: 'text-subtle' },
+  UNDER_REVIEW: { badge: 'warning', label: 'Under review', icon: Clock, accent: 'text-warning' },
+  ACCEPTED: { badge: 'success', label: 'Accepted', icon: CheckCircle2, accent: 'text-brand-400' },
+  REJECTED: { badge: 'danger', label: 'Rejected', icon: XCircle, accent: 'text-danger' },
 }
 
-const MOCK_SUBMISSIONS = [
-  { id: 1, submission_number: 'FRM-2026-0014', applicant: 'Ayesha Rahman', email: 'ayesha.r@univ.edu', status: 'ACCEPTED', submitted_at: '2026-03-12T10:24:00Z' },
-  { id: 2, submission_number: 'FRM-2026-0013', applicant: 'Tanvir Ahmed', email: 'tanvir.a@univ.edu', status: 'UNDER_REVIEW', submitted_at: '2026-03-11T18:02:00Z' },
-  { id: 3, submission_number: 'FRM-2026-0012', applicant: 'Nusrat Jahan', email: 'nusrat.j@univ.edu', status: 'SUBMITTED', submitted_at: '2026-03-11T09:41:00Z' },
-  { id: 4, submission_number: 'FRM-2026-0011', applicant: 'Rafiul Islam', email: 'rafiul.i@univ.edu', status: 'REJECTED', submitted_at: '2026-03-10T21:15:00Z' },
-  { id: 5, submission_number: 'FRM-2026-0010', applicant: 'Mehjabin Chowdhury', email: 'mehjabin.c@univ.edu', status: 'ACCEPTED', submitted_at: '2026-03-10T14:33:00Z' },
-  { id: 6, submission_number: 'FRM-2026-0009', applicant: 'Sabbir Hossain', email: 'sabbir.h@univ.edu', status: 'SUBMITTED', submitted_at: '2026-03-09T12:05:00Z' },
-]
+const STATUS_ORDER = ['SUBMITTED', 'UNDER_REVIEW', 'ACCEPTED', 'REJECTED', 'DRAFT']
+const PAGE_SIZE = 10
 
-const SUBMISSION_BADGE = {
-  SUBMITTED: { variant: 'info', label: 'Submitted' },
-  UNDER_REVIEW: { variant: 'warning', label: 'Under review' },
-  ACCEPTED: { variant: 'success', label: 'Accepted' },
-  REJECTED: { variant: 'danger', label: 'Rejected' },
-}
-
-const SUBMISSION_ICON = {
-  SUBMITTED: Clock,
-  UNDER_REVIEW: Clock,
-  ACCEPTED: CheckCircle2,
-  REJECTED: XCircle,
+function statusMeta(status) {
+  const meta = STATUS_META[status]
+  if (meta) return meta
+  return { badge: 'neutral', label: status || '—', icon: FileText, accent: 'text-subtle' }
 }
 
 function formatDateTime(iso) {
+  if (!iso) return '—'
   return new Date(iso).toLocaleString('en-GB', {
     day: '2-digit',
     month: '2-digit',
@@ -95,21 +48,195 @@ function formatDateTime(iso) {
   })
 }
 
+/** Formats one stored answer into its display text for the table/search. */
+function formatAnswerText(answer) {
+  const { field_type, value_text, value_number, value_date, value_json, options } = answer
+
+  switch (field_type) {
+    case 'select':
+      return options[0] || value_text || '—'
+    case 'multi-select':
+      if (options.length) return options.join(', ')
+      if (Array.isArray(value_json) && value_json.length) return value_json.join(', ')
+      return '—'
+    case 'checkbox':
+      if (options[0]) return options[0]
+      return value_json === true ? 'Yes' : '—'
+    case 'number':
+      return value_number != null ? String(value_number) : value_text || '—'
+    case 'date':
+      return value_date || value_text || '—'
+    case 'file':
+      return value_text || '—'
+    default:
+      if (value_text) return value_text
+      if (value_json === true) return 'Yes'
+      if (value_json === false) return 'No'
+      if (Array.isArray(value_json) && value_json.length) return value_json.join(', ')
+      if (value_json != null && typeof value_json === 'object') return JSON.stringify(value_json)
+      return value_date || '—'
+  }
+}
+
+/** Escapes one cell so commas, quotes and newlines stay valid CSV. */
+function csvEscape(value) {
+  const text = value == null ? '' : String(value)
+  if (/[",\n\r]/.test(text)) return `"${text.replace(/"/g, '""')}"`
+  return text
+}
+
+/** Builds and downloads a CSV of every response, one row per submission. */
+function exportResponsesCsv(data) {
+  if (!data || data.submissions.length === 0) return
+
+  const columns = []
+  const seenKeys = new Set()
+  for (const submission of data.submissions) {
+    for (const answer of submission.answers) {
+      if (!seenKeys.has(answer.field_key)) {
+        seenKeys.add(answer.field_key)
+        columns.push({ key: answer.field_key, label: answer.label })
+      }
+    }
+  }
+
+  const headers = ['Submission', 'Submitted', 'Status', ...columns.map((column) => column.label)]
+  const rows = data.submissions.map((submission) => {
+    const byKey = new Map(submission.answers.map((answer) => [answer.field_key, answer]))
+    return [
+      submission.submission_number,
+      formatDateTime(submission.submitted_at),
+      statusMeta(submission.status).label,
+      ...columns.map((column) => {
+        const answer = byKey.get(column.key)
+        return answer ? formatAnswerText(answer) : ''
+      }),
+    ]
+      .map(csvEscape)
+      .join(',')
+  })
+
+  const csvContent = [headers.map(csvEscape).join(','), ...rows].join('\n')
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.setAttribute('download', `${data.form.form_key}_responses_${new Date().toISOString().slice(0, 10)}.csv`)
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+}
+
 function FormResponses() {
   const { formKey } = useParams()
-  const form = DEMO_FORMS[formKey] || DEMO_FORMS['workshop-2026']
 
-  const submissions = useMemo(() => MOCK_SUBMISSIONS, [])
+  // `key={formKey}` remounts the content when the route changes, resetting its
+  // search/expansion/pagination state so one form's view never bleeds into
+  // another. The effect below then only talks to the API.
+  return <ResponsesContent key={formKey} formKey={formKey} />
+}
 
-  const metrics = useMemo(
-    () => ({
-      total: submissions.length,
-      accepted: submissions.filter((s) => s.status === 'ACCEPTED').length,
-      underReview: submissions.filter((s) => s.status === 'UNDER_REVIEW').length,
-      rejected: submissions.filter((s) => s.status === 'REJECTED').length,
-    }),
-    [submissions],
-  )
+function ResponsesContent({ formKey }) {
+  const [data, setData] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(null)
+  const [search, setSearch] = useState('')
+  const [expanded, setExpanded] = useState(new Set())
+  const [page, setPage] = useState(1)
+  const [exported, setExported] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    formService
+      .getResponses(formKey)
+      .then((payload) => {
+        if (active) setData(payload)
+      })
+      .catch((error) => {
+        if (active) setLoadError(getErrorMessage(error))
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [formKey])
+
+  const form = data?.form || null
+
+  const filtered = useMemo(() => {
+    if (!data) return []
+    const term = search.trim().toLowerCase()
+    const source = data.submissions
+    if (!term) return source
+
+    return source.filter((submission) => {
+      if (submission.submission_number.toLowerCase().includes(term)) return true
+      if ((submission.applicant_name_snapshot || '').toLowerCase().includes(term)) return true
+      if ((submission.applicant_email_snapshot || '').toLowerCase().includes(term)) return true
+      return submission.answers.some((answer) => {
+        const label = (answer.label || '').toLowerCase()
+        const value = formatAnswerText(answer).toLowerCase()
+        return label.includes(term) || value.includes(term)
+      })
+    })
+  }, [data, search])
+
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+  const safePage = Math.min(page, pageCount)
+  const pageRows = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
+
+  const metricCards = useMemo(() => {
+    if (!data) return []
+    const byStatus = data.metrics?.by_status || {}
+    const present = Object.keys(byStatus)
+    const ordered = [...STATUS_ORDER.filter((status) => byStatus[status])]
+    for (const status of present) {
+      if (!ordered.includes(status)) ordered.push(status)
+    }
+    return ordered.map((status) => ({ status, count: byStatus[status] }))
+  }, [data])
+
+  const toggleExpanded = (submissionId) => {
+    setExpanded((current) => {
+      const next = new Set(current)
+      if (next.has(submissionId)) next.delete(submissionId)
+      else next.add(submissionId)
+      return next
+    })
+  }
+
+  const handleExport = () => {
+    if (!data || data.submissions.length === 0) return
+    exportResponsesCsv(data)
+    setExported(true)
+    setTimeout(() => setExported(false), 1600)
+  }
+
+  if (loading) return <Loader label="Loading responses..." />
+
+  if (loadError || !form) {
+    return (
+      <section className="space-y-4">
+        <header className="flex items-start gap-3">
+          <Button to="/administration/forms" variant="ghost" size="sm" className="mt-0.5 shrink-0" title="Back to forms">
+            <ArrowLeft className="size-4" aria-hidden="true" />
+          </Button>
+          <div>
+            <h1 className="font-display text-xl font-bold tracking-tight text-ink">
+              {form?.form_name || 'Form responses'}
+            </h1>
+          </div>
+        </header>
+        <div className="rounded-md border border-danger/30 bg-danger/10 p-4 text-sm text-danger">
+          {loadError || `Form "${formKey}" was not found.`}
+        </div>
+      </section>
+    )
+  }
 
   return (
     <section className="space-y-4">
@@ -119,132 +246,244 @@ function FormResponses() {
             <ArrowLeft className="size-4" aria-hidden="true" />
           </Button>
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="truncate font-display text-xl font-bold tracking-tight text-ink">
-                {form.form_name}
-              </h1>
-              <Badge
-                variant={form.status === 'ACTIVE' ? 'success' : 'danger'}
-                dot={form.status === 'ACTIVE'}
-              >
-                {form.status === 'ACTIVE' ? 'Open' : 'Closed'}
-              </Badge>
-            </div>
-            <p className="mt-0.5 text-xs text-subtle">{form.description}</p>
-            <p className="mt-1 text-[11px] text-faint">
-              <code className="font-mono text-brand-300">{form.form_key}</code> ·{' '}
-              {form.form_type} · Responses stored in{' '}
-              <code className="font-mono">adm_form_submissions</code>
-            </p>
+            <h1 className="truncate font-display text-xl font-bold tracking-tight text-ink">
+              {form.form_name}
+            </h1>
+            {form.form_description && (
+              <p className="mt-0.5 text-xs text-subtle">{form.form_description}</p>
+            )}
           </div>
         </div>
-        <Button to="/administration/applications" variant="secondary" size="sm" className="shrink-0">
-          <FileText className="size-3.5" aria-hidden="true" />
-          <span>Open review hub</span>
-        </Button>
       </header>
 
       {/* Metrics */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        {[
-          { label: 'Submissions', value: metrics.total, icon: Inbox, accent: 'text-info' },
-          { label: 'Under review', value: metrics.underReview, icon: Clock, accent: 'text-warning' },
-          { label: 'Accepted', value: metrics.accepted, icon: CheckCircle2, accent: 'text-brand-400' },
-          { label: 'Rejected', value: metrics.rejected, icon: XCircle, accent: 'text-danger' },
-        ].map((metric) => (
-          <div key={metric.label} className="flex items-center gap-3 rounded-md border border-edge bg-surface-1 p-3.5">
-            <span className={cn('grid size-9 shrink-0 place-items-center rounded-sm border border-edge bg-surface-2', metric.accent)}>
-              <metric.icon className="size-4" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-lg font-bold leading-none text-ink">{metric.value}</p>
-              <p className="mt-1 text-[10px] uppercase tracking-[0.08em] text-faint">{metric.label}</p>
-            </div>
+        <div className="flex items-center gap-3 rounded-md border border-edge bg-surface-1 p-3.5">
+          <span className="grid size-9 shrink-0 place-items-center rounded-sm border border-edge bg-surface-2 text-brand-400">
+            <Inbox className="size-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-lg font-bold leading-none text-ink">{data.metrics.total}</p>
+            <p className="mt-1 text-[10px] uppercase tracking-[0.08em] text-faint">Responses</p>
           </div>
-        ))}
+        </div>
+        {metricCards.map(({ status, count }) => {
+          const meta = statusMeta(status)
+          const Icon = meta.icon
+          return (
+            <div key={status} className="flex items-center gap-3 rounded-md border border-edge bg-surface-1 p-3.5">
+              <span className={cn('grid size-9 shrink-0 place-items-center rounded-sm border border-edge bg-surface-2', meta.accent)}>
+                <Icon className="size-4" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-lg font-bold leading-none text-ink">{count}</p>
+                <p className="mt-1 text-[10px] uppercase tracking-[0.08em] text-faint">{meta.label}</p>
+              </div>
+            </div>
+          )
+        })}
       </div>
 
       {/* Submissions table */}
       <div className="overflow-hidden rounded-md border border-edge bg-surface-1">
         <div className="flex items-center justify-between gap-3 border-b border-edge-subtle px-4 py-3">
-          <h2 className="font-display text-sm font-bold text-ink">Submissions</h2>
-          <div className="relative">
+          <h2 className="font-display text-sm font-bold text-ink">
+            Submissions{' '}
+            <span className="ml-1 font-mono text-xs font-normal text-faint">{data.metrics.total}</span>
+          </h2>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={handleExport}
+              disabled={data.submissions.length === 0}
+              title={
+                data.submissions.length === 0
+                  ? 'No responses to export yet'
+                  : 'Download every response as a CSV file'
+              }
+              className="text-xs"
+            >
+              {exported ? (
+                <Check className="size-3.5" aria-hidden="true" />
+              ) : (
+                <Download className="size-3.5" aria-hidden="true" />
+              )}
+              <span>{exported ? 'Exported' : 'Export CSV'}</span>
+            </Button>
+            <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-faint" aria-hidden="true" />
             <input
               type="search"
-              placeholder="Search applicant or email..."
+              placeholder="Search submission or answer..."
               aria-label="Search submissions"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value)
+                setPage(1)
+              }}
               className="h-8 w-full rounded-md border border-edge bg-surface-2 pl-9 pr-3 text-xs text-ink placeholder:text-faint transition-colors duration-base ease-standard outline-none focus:border-brand-400 sm:w-64"
             />
+            </div>
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-left">
-            <thead>
-              <tr className="border-b border-edge-subtle text-[10px] uppercase tracking-[0.1em] text-faint">
-                <th className="px-4 py-2.5 font-normal">Submission</th>
-                <th className="px-4 py-2.5 font-normal">Applicant</th>
-                <th className="px-4 py-2.5 font-normal">Status</th>
-                <th className="px-4 py-2.5 font-normal">Submitted</th>
-                <th className="px-4 py-2.5 text-right font-normal">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {submissions.map((submission) => {
-                const badge = SUBMISSION_BADGE[submission.status] || SUBMISSION_BADGE.SUBMITTED
-                const Icon = SUBMISSION_ICON[submission.status] || Clock
-                return (
-                  <tr
-                    key={submission.id}
-                    className="border-b border-edge-subtle transition-colors duration-base ease-standard last:border-b-0 hover:bg-surface-2"
-                  >
-                    <td className="px-4 py-3 font-mono text-xs text-brand-300">{submission.submission_number}</td>
-                    <td className="px-4 py-3">
-                      <p className="text-sm font-medium text-ink">{submission.applicant}</p>
-                      <p className="text-[11px] text-faint">{submission.email}</p>
-                    </td>
-                    <td className="px-4 py-3">
-                      <Badge variant={badge.variant} dot className="text-[10px]">
-                        <Icon className="size-3" aria-hidden="true" />
-                        {badge.label}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-xs text-subtle">
-                      {formatDateTime(submission.submitted_at)}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <Button to="/administration/applications" variant="ghost" size="sm" className="text-[11px]">
-                        Review
-                      </Button>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+        {pageRows.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-2 px-4 py-14 text-center">
+            <span className="grid size-10 place-items-center rounded-full border border-edge bg-surface-2 text-faint">
+              <Inbox className="size-5" aria-hidden="true" />
+            </span>
+            <p className="text-sm font-medium text-muted">
+              {search.trim() ? 'No submissions match your search.' : 'No responses yet.'}
+            </p>
+            <p className="max-w-sm text-[11px] leading-relaxed text-faint">
+              {search.trim()
+                ? 'Try a different search term — matching covers the submission number, applicant and answer text.'
+                : 'Share the public link to start collecting responses.'}
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left">
+              <thead>
+                <tr className="border-b border-edge-subtle text-[10px] uppercase tracking-[0.1em] text-faint">
+                  <th className="px-4 py-2.5 font-normal">Submission</th>
+                  <th className="px-4 py-2.5 font-normal">Applicant</th>
+                  <th className="px-4 py-2.5 font-normal">Status</th>
+                  <th className="px-4 py-2.5 font-normal">Submitted</th>
+                  <th className="px-4 py-2.5" />
+                </tr>
+              </thead>
+              <tbody>
+                {pageRows.map((submission) => {
+                  const meta = statusMeta(submission.status)
+                  const Icon = meta.icon
+                  const isOpen = expanded.has(submission.submission_id)
+                  return (
+                    <Fragment key={submission.submission_id}>
+                      <tr className="border-b border-edge-subtle transition-colors duration-base ease-standard last:border-b-0 hover:bg-surface-2">
+                        <td className="px-4 py-3 font-mono text-xs text-brand-300">
+                          {submission.submission_number}
+                        </td>
+                        <td className="px-4 py-3">
+                          <p className="text-sm font-medium text-ink">
+                            {submission.applicant_name_snapshot || '—'}
+                          </p>
+                          <p className="text-[11px] text-faint">
+                            {submission.applicant_email_snapshot || 'No respondent identity recorded'}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3">
+                          <Badge variant={meta.badge} dot className="text-[10px]">
+                            <Icon className="size-3" aria-hidden="true" />
+                            {meta.label}
+                          </Badge>
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap text-xs text-subtle">
+                          {formatDateTime(submission.submitted_at)}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => toggleExpanded(submission.submission_id)}
+                            aria-expanded={isOpen}
+                            aria-label={isOpen ? 'Hide answers' : 'Show answers'}
+                            className="text-[11px]"
+                          >
+                            <ChevronDown className={cn('size-3.5 transition-transform duration-base ease-standard', isOpen && 'rotate-180')} aria-hidden="true" />
+                            <span>{isOpen ? 'Hide answers' : 'View answers'}</span>
+                          </Button>
+                        </td>
+                      </tr>
+                      {isOpen && (
+                        <tr className="border-b border-edge-subtle bg-surface-2/40 last:border-b-0">
+                          <td colSpan={5} className="px-4 py-4 sm:px-6">
+                            <AnswerList answers={submission.answers} />
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
 
         <div className="flex items-center justify-between gap-3 border-t border-edge-subtle px-4 py-3">
           <p className="text-[11px] text-faint">
-            Showing {submissions.length} of {submissions.length} submissions
+            {pageRows.length === 0
+              ? 'No submissions'
+              : `Showing ${(safePage - 1) * PAGE_SIZE + 1}–${(safePage - 1) * PAGE_SIZE + pageRows.length} of ${filtered.length} ${filtered.length === 1 ? 'submission' : 'submissions'}`}
           </p>
-          <div className="flex items-center gap-1.5">
-            <Button variant="secondary" size="sm" disabled aria-label="Previous page">
-              Prev
-            </Button>
-            <span className="px-2 font-mono text-[11px] text-subtle">1 / 1</span>
-            <Button variant="secondary" size="sm" disabled aria-label="Next page">
-              Next
-            </Button>
-          </div>
+          {filtered.length > PAGE_SIZE && (
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={safePage <= 1}
+                onClick={() => setPage(safePage - 1)}
+                aria-label="Previous page"
+              >
+                <ChevronLeft className="size-3.5" aria-hidden="true" />
+                <span>Prev</span>
+              </Button>
+              <span className="px-2 font-mono text-[11px] text-subtle">
+                {safePage} / {pageCount}
+              </span>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={safePage >= pageCount}
+                onClick={() => setPage(safePage + 1)}
+                aria-label="Next page"
+              >
+                <span>Next</span>
+                <ChevronRight className="size-3.5" aria-hidden="true" />
+              </Button>
+            </div>
+          )}
         </div>
       </div>
-
-      <p className="text-[11px] text-faint">
-        The responses view is UI-only and seeded from mock data until the submission hub backend is wired.
-      </p>
     </section>
+  )
+}
+
+/** Renders the answers of one submission as label / value pairs. */
+function AnswerList({ answers }) {
+  if (answers.length === 0) {
+    return <p className="text-sm text-faint">This submission has no recorded answers.</p>
+  }
+
+  return (
+    <div className="grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2">
+      {answers.map((answer) => (
+        <div key={answer.answer_id} className="min-w-0">
+          <p className="text-[10px] uppercase tracking-[0.08em] text-faint">{answer.label}</p>
+          {answer.field_type === 'file' ? (
+            <p className="mt-1 flex items-center gap-1.5 text-sm text-muted">
+              {answer.file_id ? (
+                <>
+                  <FileText className="size-3.5 text-brand-400" aria-hidden="true" />
+                  <span>File attached</span>
+                </>
+              ) : (
+                <span className="text-faint">No file</span>
+              )}
+            </p>
+          ) : (
+            <p className="mt-1 whitespace-pre-wrap break-words text-sm font-medium text-ink">
+              {formatAnswerText(answer)}
+            </p>
+          )}
+        </div>
+      ))}
+    </div>
   )
 }
 

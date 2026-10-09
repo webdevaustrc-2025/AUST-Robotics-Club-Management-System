@@ -6,7 +6,6 @@ import {
   Check,
   Copy,
   CopyPlus,
-  Download,
   Eye,
   EyeOff,
   FileText,
@@ -288,34 +287,6 @@ function FormManagement() {
     }
   }
 
-  // Action: Batch Export CSV
-  const handleExportCSV = () => {
-    const formsToExport =
-      selectedIds.size > 0 ? forms.filter((f) => selectedIds.has(f.id)) : filteredForms
-
-    const headers = ['Form Name', 'Key', 'Type', 'Status', 'Fields', 'Responses', 'Closes']
-    const rows = formsToExport.map((f) => [
-      `"${f.form_name.replace(/"/g, '""')}"`,
-      f.form_key,
-      f.form_type,
-      f.status,
-      f.field_count,
-      f.response_count,
-      f.closing_time ? `"${formatDate(f.closing_time)}"` : 'N/A',
-    ])
-
-    const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n')
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.setAttribute('download', `austrc_forms_${new Date().toISOString().slice(0, 10)}.csv`)
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    showToast(`Exported ${formsToExport.length} form(s) to CSV`)
-  }
-
   // Action: Quick Form Creation — creates a draft, then opens the builder.
   const handleCreateFormSubmit = async (e) => {
     e.preventDefault()
@@ -391,17 +362,6 @@ function FormManagement() {
 
         {/* Global Action Buttons */}
         <div className="flex items-center gap-2.5">
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={handleExportCSV}
-            title="Export forms catalog as CSV"
-            className="text-xs"
-          >
-            <Download className="size-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">Export CSV</span>
-          </Button>
-
           <Button
             variant="secondary"
             size="sm"
@@ -519,14 +479,6 @@ function FormManagement() {
                 className="h-7 text-xs px-2.5"
               >
                 Mark Closed
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={handleExportCSV}
-                className="h-7 text-xs px-2.5"
-              >
-                Export Selected
               </Button>
               <button
                 type="button"
