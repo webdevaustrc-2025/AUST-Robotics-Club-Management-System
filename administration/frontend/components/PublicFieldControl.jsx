@@ -1,4 +1,5 @@
-import { Check, FileX } from 'lucide-react'
+import { Check } from 'lucide-react'
+import FileUpload from '../../../shared-features/frontend/components/FileUpload.jsx'
 import cn from '../utils/cn.js'
 import MultiSelect from './builder/MultiSelect.jsx'
 import SingleSelect from './builder/SingleSelect.jsx'
@@ -10,12 +11,16 @@ const LABEL_CLS = 'mb-1.5 block text-sm font-medium text-muted'
 
 const HELPER_CLS = 'mt-1.5 text-[11px] text-subtle'
 
+// Mirrors the shared upload defaults; the backend still enforces its own limits.
+const FILE_ACCEPT = 'image/png,image/jpeg,image/webp,application/pdf'
+const FILE_MAX_BYTES = 5 * 1024 * 1024
+
 /**
  * One applicant-facing control (input/select/checkbox/...). Shared by the
  * published form (PublicFormPage) and the builder's live preview so the two
  * can never drift apart. Pass `disabled` for read-only previews.
  */
-function FieldControl({ field, value, onChange, disabled }) {
+function FieldControl({ field, value, onChange, onFileUpload, disabled }) {
   const required = field.required_flag
 
   switch (field.field_type) {
@@ -99,14 +104,16 @@ function FieldControl({ field, value, onChange, disabled }) {
       )
     case 'file':
       return (
-        <div
-          aria-disabled="true"
-          className="flex flex-col items-center justify-center rounded-[3px] border border-dashed border-edge-strong bg-surface-2/60 p-6 text-center"
-        >
-          <FileX className="mb-2 size-5 text-faint" aria-hidden="true" />
-          <p className="text-sm font-medium text-muted">File upload is coming soon</p>
-          <p className="mt-1 text-xs text-faint">This question can be skipped for now.</p>
-        </div>
+        <FileUpload
+          id={`field-${field.field_key || field.id}`}
+          value={value ?? null}
+          onChange={onChange}
+          onUpload={onFileUpload}
+          accept={FILE_ACCEPT}
+          maxSizeBytes={FILE_MAX_BYTES}
+          hint={field.help_text || 'PNG, JPG, WEBP or PDF'}
+          disabled={disabled}
+        />
       )
     default:
       return null
@@ -114,7 +121,7 @@ function FieldControl({ field, value, onChange, disabled }) {
 }
 
 /** Full field block — label, description, control, help text. */
-function PublicFieldControl({ field, value, onChange, disabled = false }) {
+function PublicFieldControl({ field, value, onChange, onFileUpload, disabled = false }) {
   const htmlId = field.field_key || field.id
   return (
     <div>
@@ -125,10 +132,16 @@ function PublicFieldControl({ field, value, onChange, disabled = false }) {
       {field.field_type === 'checkbox' && field.help_text && (
         <p className="mb-2 max-w-prose text-[11px] text-subtle">{field.help_text}</p>
       )}
-      <div id={`field-${htmlId}`}>
-        <FieldControl field={field} value={value} onChange={onChange} disabled={disabled} />
+      <div id={field.field_type === 'file' ? undefined : `field-${htmlId}`}>
+        <FieldControl
+          field={field}
+          value={value}
+          onChange={onChange}
+          onFileUpload={onFileUpload}
+          disabled={disabled}
+        />
       </div>
-      {field.help_text && field.field_type !== 'checkbox' && (
+      {field.help_text && field.field_type !== 'checkbox' && field.field_type !== 'file' && (
         <p className={HELPER_CLS}>{field.help_text}</p>
       )}
     </div>

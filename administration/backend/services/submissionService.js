@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import ApiError from '../../../shared-features/backend/errors/ApiError.js'
 import { withTransaction } from '../../../shared-features/backend/database/db.js'
+import * as fileRepo from '../../../shared-features/backend/files/fileRepository.js'
 import * as submissionRepo from '../repositories/submissionRepository.js'
 
 /**
@@ -11,8 +12,10 @@ import * as submissionRepo from '../repositories/submissionRepository.js'
  * `ACTIVE` forms inside their opening/closing window can be read or submitted,
  * and that individual answers match the field type and the active option list.
  *
- * File uploads are not fillable yet — they are skipped during validation so a
- * published form does not get stuck on an upload-proof field.
+ * File answers are uploaded first through the shared file API
+ * (`POST /api/shared/files`), which returns a `file_id`. The submission then
+ * carries that id and we verify it references an ACTIVE `infra_files` row
+ * before persisting, so a client cannot attach an arbitrary file id.
  */
 
 /** A form is fillable while it is active and inside its open/close window. */
@@ -135,9 +138,14 @@ function validateAnswer(field, value) {
       if (value === false) throw new Error('This condition must be accepted to continue')
       return null
     }
-    case 'file':
-      // File upload is not fillable yet; skip so a published form stays usable.
-      return null
+    case 'file': {
+      if (value === '' || value == null) return null
+      const fileId = Number(value)
+      if (!Number.isInteger(fileId) || fileId <= 0) {
+        throw new Error('Upload a valid file for this field')
+      }
+      return { file_id: fileId }
+    }
     default:
       throw new Error('This field type is not supported yet')
   }
@@ -169,6 +177,8 @@ function toResponseSubmission(submission) {
       value_date: answer.value_date,
       value_json: answer.value_json,
       file_id: answer.file_id != null ? Number(answer.file_id) : null,
+      file_name: answer.file_name ?? null,
+      file_url: answer.file_url ?? null,
       options: answer.options || [],
     })),
   }
@@ -256,7 +266,6 @@ export async function submitPublicForm(formKey, body = {}) {
   }
 
   for (const field of snapshot.fields) {
-    if (field.field_type === 'file') continue
     const answered = parsed.some((entry) => entry.field_key === field.field_key)
     if (field.required_flag && !answered) {
       details.push({ field: field.field_key, message: `${field.label} is required` })
@@ -268,6 +277,22 @@ export async function submitPublicForm(formKey, body = {}) {
   }
 
   return withTransaction(async (client) => {
+    const referencedFileIds = parsed
+      .filter((entry) => entry.file_id != null)
+      .map((entry) => entry.file_id)
+
+    if (referencedFileIds.length > 0) {
+      const activeIds = new Set(
+        await fileRepo.findActiveFileIds(referencedFileIds, client),
+      )
+      const missing = referencedFileIds.filter((id) => !activeIds.has(id))
+      if (missing.length > 0) {
+        throw ApiError.badRequest('One or more uploaded files could not be found.', [
+          { field: 'file', message: `Unknown or inactive file ids: ${missing.join(', ')}` },
+        ])
+      }
+    }
+
     if (
       applicantEmail &&
       !form.settings?.allow_multiple_submissions &&
@@ -292,7 +317,14 @@ export async function submitPublicForm(formKey, body = {}) {
     )
 
     const answerRows = parsed
-      .filter((entry) => entry.value_text != null || entry.value_number != null || entry.value_date != null || entry.value_json != null)
+      .filter(
+        (entry) =>
+          entry.value_text != null ||
+          entry.value_number != null ||
+          entry.value_date != null ||
+          entry.value_json != null ||
+          entry.file_id != null,
+      )
       .map((entry) => {
         const field = fieldsByKey.get(entry.field_key)
         return {
@@ -301,6 +333,7 @@ export async function submitPublicForm(formKey, body = {}) {
           value_number: entry.value_number ?? null,
           value_date: entry.value_date ?? null,
           value_json: entry.value_json ?? null,
+          file_id: entry.file_id ?? null,
           field_key_snapshot: entry.field_key,
           field_label_snapshot: field.label,
           field_type_snapshot: field.field_type,

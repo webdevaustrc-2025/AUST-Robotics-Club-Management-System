@@ -113,16 +113,16 @@ export async function insertAnswers(submissionId, answers, client) {
   const { rows } = await client.query(
     `INSERT INTO adm_form_answers (
        submission_id, field_id, value_text, value_number, value_date, value_json,
-       field_key_snapshot, field_label_snapshot, field_type_snapshot
+       file_id, field_key_snapshot, field_label_snapshot, field_type_snapshot
      )
      SELECT $1, d.field_id, d.value_text, d.value_number, d.value_date, d.value_json,
-            d.field_key_snapshot, d.field_label_snapshot, d.field_type_snapshot
+            d.file_id, d.field_key_snapshot, d.field_label_snapshot, d.field_type_snapshot
        FROM unnest(
              $2::bigint[], $3::text[], $4::numeric[], $5::date[], $6::jsonb[],
-             $7::text[], $8::text[], $9::text[]
+             $7::bigint[], $8::text[], $9::text[], $10::text[]
            ) AS d(
              field_id, value_text, value_number, value_date, value_json,
-             field_key_snapshot, field_label_snapshot, field_type_snapshot
+             file_id, field_key_snapshot, field_label_snapshot, field_type_snapshot
            )
      RETURNING *`,
     [
@@ -132,6 +132,7 @@ export async function insertAnswers(submissionId, answers, client) {
       answers.map((a) => (Number.isFinite(a.value_number) ? String(a.value_number) : null)),
       answers.map((a) => (a.value_date ?? null)),
       answers.map((a) => JSON.stringify(a.value_json ?? null)),
+      answers.map((a) => (a.file_id ?? null)),
       answers.map((a) => a.field_key_snapshot),
       answers.map((a) => a.field_label_snapshot),
       answers.map((a) => a.field_type_snapshot),
@@ -206,9 +207,19 @@ export async function findFormResponses(formKey) {
                'value_text', ans.value_text,
                'value_number', ans.value_number,
                'value_date', ans.value_date,
-               'value_json', ans.value_json,
-               'file_id', ans.file_id,
-               'options', COALESCE(
+                'value_json', ans.value_json,
+                'file_id', ans.file_id,
+                'file_name', (
+                  SELECT fl.original_name
+                    FROM infra_files fl
+                   WHERE fl.file_id = ans.file_id
+                ),
+                'file_url', (
+                  SELECT fl.public_url
+                    FROM infra_files fl
+                   WHERE fl.file_id = ans.file_id
+                ),
+                'options', COALESCE(
                  (
                    SELECT jsonb_agg(
                             opt.option_label

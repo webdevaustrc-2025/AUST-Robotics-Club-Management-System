@@ -25,7 +25,6 @@ export function getPublicUrl(formKey) {
 
 export const formService = {
   list: () => unwrap(apiClient.get(BASE)),
-
   get: (formKey) => unwrap(apiClient.get(`${BASE}/${encodeURIComponent(formKey)}`)),
 
   create: (payload) => unwrap(apiClient.post(BASE, payload)),
@@ -51,6 +50,17 @@ export const formService = {
 
   submitPublic: (formKey, payload) =>
     unwrap(apiClient.post(`${BASE}/${encodeURIComponent(formKey)}/submissions`, payload)),
+
+  /**
+   * Uploads one attachment through the shared file API and returns the stored
+   * metadata (`{ file_id, original_name, public_url, ... }`). Form answers then
+   * persist only the `file_id`.
+   */
+  uploadFile: (file) => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return unwrap(apiClient.upload('/shared/files', formData))
+  },
 
   setStatuses: (formIds, status) =>
     unwrap(apiClient.patch(`${BASE}/status`, { form_ids: formIds, status })),

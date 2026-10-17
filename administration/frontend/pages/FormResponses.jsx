@@ -468,10 +468,22 @@ function AnswerList({ answers }) {
           {answer.field_type === 'file' ? (
             <p className="mt-1 flex items-center gap-1.5 text-sm text-muted">
               {answer.file_id ? (
-                <>
-                  <FileText className="size-3.5 text-brand-400" aria-hidden="true" />
-                  <span>File attached</span>
-                </>
+                answer.file_url ? (
+                  <a
+                    href={answer.file_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-w-0 items-center gap-1.5 text-brand-400 underline-offset-2 hover:underline"
+                  >
+                    <FileText className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{answer.file_name || 'Attached file'}</span>
+                  </a>
+                ) : (
+                  <>
+                    <FileText className="size-3.5 text-brand-400" aria-hidden="true" />
+                    <span>File attached</span>
+                  </>
+                )
               ) : (
                 <span className="text-faint">No file</span>
               )}

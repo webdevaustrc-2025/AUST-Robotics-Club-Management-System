@@ -71,7 +71,6 @@ function PublicFormPage() {
 
   const validateBeforeSubmit = () => {
     for (const field of form.fields ?? []) {
-      if (field.field_type === 'file') continue
       const value =
         field.field_type === 'checkbox' ? values[field.field_key] === true : values[field.field_key]
 
@@ -101,7 +100,11 @@ function PublicFormPage() {
     const answers = []
     for (const field of form.fields ?? []) {
       const raw = values[field.field_key]
-      if (field.field_type === 'file') continue
+      if (field.field_type === 'file') {
+        // File answers persist the uploaded file id, not the file itself.
+        if (raw?.file_id) answers.push({ field_key: field.field_key, value: raw.file_id })
+        continue
+      }
       if (field.field_type === 'checkbox') {
         if (raw === true) answers.push({ field_key: field.field_key, value: true })
         continue
@@ -235,6 +238,7 @@ function PublicFormPage() {
                       field={field}
                       value={values[field.field_key]}
                       onChange={(next) => setValue(field.field_key, next)}
+                      onFileUpload={(file) => formService.uploadFile(file)}
                     />
                   ))}
                 </div>

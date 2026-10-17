@@ -22,10 +22,15 @@ async function toError(response) {
 }
 
 async function request(path, options = {}) {
+  const { headers, ...rest } = options
+  const isFormData = typeof FormData !== 'undefined' && rest.body instanceof FormData
+
   const response = await fetch(`${baseUrl}${path}`, {
     credentials: 'include',
-    ...options,
-    headers: { 'Content-Type': 'application/json', ...options.headers },
+    ...rest,
+    // For FormData the browser must set the multipart boundary itself, so we
+    // deliberately omit Content-Type for those requests.
+    headers: { ...(isFormData ? {} : { 'Content-Type': 'application/json' }), ...headers },
   })
 
   if (!response.ok) {
@@ -42,6 +47,7 @@ const apiClient = {
   put: (path, body, options) => request(path, { ...options, method: 'PUT', body: JSON.stringify(body) }),
   patch: (path, body, options) => request(path, { ...options, method: 'PATCH', body: JSON.stringify(body) }),
   delete: (path, options) => request(path, { ...options, method: 'DELETE' }),
+  upload: (path, formData, options) => request(path, { ...options, method: 'POST', body: formData }),
 }
 
 export default apiClient
