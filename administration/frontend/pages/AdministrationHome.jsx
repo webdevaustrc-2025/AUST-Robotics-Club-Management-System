@@ -8,7 +8,7 @@ const FEATURES = [
     hint: 'Dynamic recruitment and registration forms.',
     to: '/administration/forms',
   },
-  { icon: Inbox, name: 'Applications', hint: 'Submission review with status history.' },
+  { icon: Inbox, name: 'Applications', hint: 'Submission review with status history.', to: '/administration/applications' },
   { icon: UsersRound, name: 'Executive Panels', hint: 'Panel terms, positions and teams.' },
   { icon: Users, name: 'Members', hint: 'Official membership and panel history.' },
   { icon: Mail, name: 'Bulk Email', hint: 'Campaigns with per-recipient tracking.' },

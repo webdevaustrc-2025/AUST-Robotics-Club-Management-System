@@ -26,7 +26,7 @@ import Button from '../../../shared-features/frontend/components/Button.jsx'
 import Modal from '../../../shared-features/frontend/components/Modal.jsx'
 import formService, { getErrorMessage } from '../services/formService.js'
 import PublishSuccessModal from '../components/PublishSuccessModal.jsx'
-import { defaultApplicationDeadline } from '../components/builder/formDefinition.js'
+import { defaultApplicationDeadline, DEFAULT_FORM_TYPE, FORM_TYPE_OPTIONS, getFormTypeLabel } from '../components/builder/formDefinition.js'
 import DateTimeInput from '../components/DateTimeInput.jsx'
 import cn from '../utils/cn.js'
 
@@ -70,7 +70,7 @@ function FormManagement() {
   const [newFormData, setNewFormData] = useState({
     name: '',
     key: '',
-    type: 'Recruitment',
+    type: DEFAULT_FORM_TYPE,
     description: '',
     closing_time: defaultApplicationDeadline(),
   })
@@ -776,7 +776,7 @@ function FormManagement() {
                     </td>
                     <td className="py-3 px-3">
                       <span className="rounded bg-surface-2 border border-edge px-2 py-0.5 font-mono text-[10px] text-brand-300">
-                        {form.form_type}
+                        {getFormTypeLabel(form.form_type)}
                       </span>
                     </td>
                     <td className="py-3 px-3">
@@ -910,17 +910,40 @@ function FormManagement() {
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-muted" htmlFor="create-deadline">
-                Application Deadline
-              </label>
-              <DateTimeInput
-                id="create-deadline"
-                value={newFormData.closing_time}
-                onChange={(iso) => setNewFormData((prev) => ({ ...prev, closing_time: iso }))}
-                className="mt-1"
-                inputClassName="h-9 w-full rounded-md border border-edge bg-surface-1 px-3 text-xs text-ink placeholder:text-faint outline-none focus:border-brand-500"
-              />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-medium text-muted" htmlFor="create-form-type">
+                  Form Type <span className="text-danger">*</span>
+                </label>
+                <select
+                  id="create-form-type"
+                  value={newFormData.type}
+                  onChange={(e) => setNewFormData((prev) => ({ ...prev, type: e.target.value }))}
+                  className="mt-1 h-9 w-full appearance-none rounded-md border border-edge bg-surface-1 px-3 text-xs text-ink outline-none focus:border-brand-500"
+                >
+                  {FORM_TYPE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value} className="bg-surface-2 text-ink">
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[11px] text-faint">
+                  Determines what this form is (GM recruitment, Sub-Exec recruitment, etc.).
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-muted" htmlFor="create-deadline">
+                  Application Deadline
+                </label>
+                <DateTimeInput
+                  id="create-deadline"
+                  value={newFormData.closing_time}
+                  onChange={(iso) => setNewFormData((prev) => ({ ...prev, closing_time: iso }))}
+                  className="mt-1"
+                  inputClassName="h-9 w-full rounded-md border border-edge bg-surface-1 px-3 text-xs text-ink placeholder:text-faint outline-none focus:border-brand-500"
+                />
+              </div>
             </div>
 
             <div>

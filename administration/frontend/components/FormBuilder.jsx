@@ -19,6 +19,7 @@ import {
   createEmptyForm,
   defaultOptions,
   defaultValidation,
+  FORM_TYPE_OPTIONS,
   fieldId,
   slugifyFieldKey,
   slugifyFormKey,
@@ -749,14 +750,21 @@ function FormBuilder() {
                 <label className={FORM_LABEL} htmlFor="builder-form-type">
                   Form Type <span className="text-danger">*</span>
                 </label>
-                <input
+                <select
                   id="builder-form-type"
-                  type="text"
                   value={form.form_type}
                   onChange={(e) => setForm({ ...form, form_type: e.target.value })}
-                  placeholder="Recruitment"
-                  className={FORM_INPUT}
-                />
+                  className={cn(FORM_INPUT, 'appearance-none')}
+                >
+                  {FORM_TYPE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value} className="bg-surface-2 text-ink">
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                <p className={FORM_HELPER}>
+                  Determines what this form is (e.g. GM recruitment, Sub-Exec recruitment).
+                </p>
               </div>
 
               <div>

@@ -1,4 +1,13 @@
-import { query } from '../database/db.js'
+import prisma from '../database/prisma.js'
+
+const db = (client) => client ?? prisma
+async function q(client, sql, params = []) {
+  const c = db(client)
+  const rows = typeof c.$queryRawUnsafe === 'function'
+    ? await c.$queryRawUnsafe(sql, ...params)
+    : (await c.query(sql, params)).rows
+  return { rows }
+}
 
 /**
  * Data access for `infra_files`, the single shared file-metadata table.
@@ -40,9 +49,9 @@ export async function insertFile(
     checksumSha256 = null,
     metadata = null,
   },
-  client = { query },
+  client,
 ) {
-  const { rows } = await client.query(
+  const { rows } = await q(client,
     `INSERT INTO infra_files (
        uploaded_by_user_id,
        original_name,
@@ -75,8 +84,8 @@ export async function insertFile(
 }
 
 /** Returns one file record by id, or null. */
-export async function findFileById(fileId, client = { query }) {
-  const { rows } = await client.query(
+export async function findFileById(fileId, client) {
+  const { rows } = await q(client,
     `SELECT ${FILE_COLUMNS}
        FROM infra_files
       WHERE file_id = $1`,
@@ -89,11 +98,11 @@ export async function findFileById(fileId, client = { query }) {
  * Returns the subset of `fileIds` that exist and are ACTIVE. Used to verify
  * that answers only reference files this system actually stored.
  */
-export async function findActiveFileIds(fileIds, client = { query }) {
+export async function findActiveFileIds(fileIds, client) {
   const ids = [...new Set((fileIds ?? []).map(Number).filter(Number.isInteger))]
   if (ids.length === 0) return []
 
-  const { rows } = await client.query(
+  const { rows } = await q(client,
     `SELECT file_id
        FROM infra_files
       WHERE status = 'ACTIVE' AND file_id = ANY($1::bigint[])`,

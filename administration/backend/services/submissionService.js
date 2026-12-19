@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import ApiError from '../../../shared-features/backend/errors/ApiError.js'
-import { withTransaction } from '../../../shared-features/backend/database/db.js'
+import prisma from '../../../shared-features/backend/database/prisma.js'
 import * as fileRepo from '../../../shared-features/backend/files/fileRepository.js'
 import * as submissionRepo from '../repositories/submissionRepository.js'
 
@@ -198,6 +198,12 @@ export async function getFormResponses(formKey) {
     byStatus[status] = (byStatus[status] || 0) + 1
   }
 
+  const now = Date.now()
+  const effectiveStatus =
+    form.status === 'ACTIVE' && form.closing_time && new Date(form.closing_time).getTime() < now
+      ? 'CLOSED'
+      : form.status
+
   return {
     form: {
       form_id: Number(form.form_id),
@@ -207,7 +213,8 @@ export async function getFormResponses(formKey) {
       form_type: form.form_type,
       opening_time: form.opening_time,
       closing_time: form.closing_time,
-      status: form.status,
+      status: effectiveStatus,
+      stored_status: form.status,
     },
     metrics: { total: submissions.length, by_status: byStatus },
     submissions: submissions.map(toResponseSubmission),
@@ -276,14 +283,14 @@ export async function submitPublicForm(formKey, body = {}) {
     throw ApiError.badRequest('The submitted answers are invalid.', details)
   }
 
-  return withTransaction(async (client) => {
+  return prisma.$transaction(async (tx) => {
     const referencedFileIds = parsed
       .filter((entry) => entry.file_id != null)
       .map((entry) => entry.file_id)
 
     if (referencedFileIds.length > 0) {
       const activeIds = new Set(
-        await fileRepo.findActiveFileIds(referencedFileIds, client),
+        await fileRepo.findActiveFileIds(referencedFileIds, tx),
       )
       const missing = referencedFileIds.filter((id) => !activeIds.has(id))
       if (missing.length > 0) {
@@ -296,7 +303,7 @@ export async function submitPublicForm(formKey, body = {}) {
     if (
       applicantEmail &&
       !form.settings?.allow_multiple_submissions &&
-      (await submissionRepo.submissionExistsForEmail(form.form_id, applicantEmail, client))
+      (await submissionRepo.submissionExistsForEmail(form.form_id, applicantEmail, tx))
     ) {
       throw ApiError.conflict('You have already submitted this form.', [
         {
@@ -313,7 +320,7 @@ export async function submitPublicForm(formKey, body = {}) {
         applicantEmail,
         submissionNumber: makeSubmissionNumber(form.form_id),
       },
-      client,
+      tx,
     )
 
     const answerRows = parsed
@@ -344,7 +351,7 @@ export async function submitPublicForm(formKey, body = {}) {
     const storedAnswers = await submissionRepo.insertAnswers(
       submission.submission_id,
       answerRows,
-      client,
+      tx,
     )
 
     const optionEntries = []
@@ -353,7 +360,20 @@ export async function submitPublicForm(formKey, body = {}) {
         optionEntries.push({ answer_id: stored.answer_id, field_option_id: optionId })
       }
     })
-    await submissionRepo.insertAnswerOptions(optionEntries, client)
+    await submissionRepo.insertAnswerOptions(optionEntries, tx)
+
+    // Keep adm_application_status_history complete by recording the initial
+    // submission status (from_status is NULL because there was no prior state).
+    await submissionRepo.insertStatusHistory(
+      {
+        submissionId: submission.submission_id,
+        fromStatus: null,
+        toStatus: 'SUBMITTED',
+        changedByUserId: null,
+        reason: 'Application submitted',
+      },
+      tx,
+    )
 
     return {
       form_key: form.form_key,

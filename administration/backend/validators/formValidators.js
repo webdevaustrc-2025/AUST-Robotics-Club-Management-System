@@ -13,6 +13,20 @@ const FORM_STATUSES = ['DRAFT', 'ACTIVE', 'CLOSED']
 
 const FIELD_STATUSES = ['ACTIVE', 'INACTIVE']
 
+/**
+ * Canonical Administration form types. Sole determiner of form purpose
+ * (e.g. GM recruitment vs Sub-Exec recruitment). Add new values here when
+ * new categories are introduced; no schema change required (adm_forms.form_type
+ * is VARCHAR).
+ */
+const FORM_TYPES = [
+  'general_member_recruitment',
+  'sub_executive_recruitment',
+  'workshop',
+  'bootcamp',
+  'other',
+]
+
 const FORM_KEY_PATTERN = /^[a-z0-9][a-z0-9-]*$/
 const FIELD_KEY_PATTERN = /^[a-z0-9][a-z0-9_]*$/
 
@@ -119,8 +133,17 @@ function validateFormPayload(body = {}, { partial = false } = {}) {
   }
 
   if (body.form_type !== undefined || !partial) {
-    const type = assertString(errors, body.form_type, 'form_type', { max: 80 })
-    if (type) payload.form_type = type
+    const rawType = asTrimmedString(body.form_type).toLowerCase()
+    if (!rawType) {
+      errors.push({ field: 'form_type', message: 'form_type is required' })
+    } else if (!FORM_TYPES.includes(rawType)) {
+      errors.push({
+        field: 'form_type',
+        message: `form_type must be one of: ${FORM_TYPES.join(', ')}`,
+      })
+    } else {
+      payload.form_type = rawType
+    }
   }
 
   if (body.form_description !== undefined) {

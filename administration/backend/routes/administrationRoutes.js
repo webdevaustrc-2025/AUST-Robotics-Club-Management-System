@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import asyncHandler from '../../../shared-features/backend/middleware/asyncHandler.js'
 import formController from '../controllers/formController.js'
+import applicationReviewController from '../controllers/applicationReviewController.js'
 
 const router = Router()
 
@@ -19,5 +20,10 @@ router.post('/forms/:formKey/submissions', asyncHandler(formController.submitPub
 router.get('/forms/:formKey/responses', asyncHandler(formController.getFormResponses))
 router.post('/forms/:formKey/duplicate', asyncHandler(formController.duplicate))
 router.delete('/forms/:formKey', asyncHandler(formController.removeForm))
+
+// Application review (submissions + review/status history)
+router.get('/applications', asyncHandler(applicationReviewController.listApplications))
+router.get('/applications/:submissionId', asyncHandler(applicationReviewController.getApplication))
+router.post('/applications/:submissionId/review', asyncHandler(applicationReviewController.reviewApplication))
 
 export default router

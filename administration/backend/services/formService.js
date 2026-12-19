@@ -1,5 +1,5 @@
 import ApiError from '../../../shared-features/backend/errors/ApiError.js'
-import { withTransaction } from '../../../shared-features/backend/database/db.js'
+import prisma from '../../../shared-features/backend/database/prisma.js'
 import { validateFormDefinition, validateFormPayload } from '../validators/formValidators.js'
 import * as repo from '../repositories/formRepository.js'
 
@@ -53,6 +53,18 @@ function stripPresentation(validationRule) {
   return rest
 }
 
+/**
+ * Derive display/status from stored status + schedule.
+ * An ACTIVE form whose closing time has passed is effectively closed.
+ */
+function effectiveStatus(form) {
+  const now = Date.now()
+  if (form.status === 'ACTIVE' && form.closing_time && new Date(form.closing_time).getTime() < now) {
+    return 'CLOSED'
+  }
+  return form.status
+}
+
 /** Projects a form row into the list shape consumed by Form Management. */
 function toFormSummary(form) {
   return {
@@ -64,7 +76,8 @@ function toFormSummary(form) {
     form_type: form.form_type,
     opening_time: form.opening_time,
     closing_time: form.closing_time,
-    status: form.status,
+    status: effectiveStatus(form),
+    stored_status: form.status,
     settings: form.settings ?? {},
     field_count: form.field_count ?? 0,
     response_count: form.response_count ?? 0,
@@ -83,7 +96,8 @@ function toBuilderDocument(form, fields, options) {
     form_type: form.form_type,
     opening_time: form.opening_time,
     closing_time: form.closing_time,
-    status: form.status,
+    status: effectiveStatus(form),
+    stored_status: form.status,
     settings: form.settings ?? {},
     field_count: form.field_count ?? fields.length,
     response_count: form.response_count ?? 0,
@@ -92,7 +106,7 @@ function toBuilderDocument(form, fields, options) {
   }
 }
 
-async function resolveOwnerUserId(explicitOwnerId, client) {
+async function resolveOwnerUserId(explicitOwnerId, tx) {
   if (explicitOwnerId) {
     const ownerId = Number(explicitOwnerId)
     if (!Number.isInteger(ownerId) || ownerId <= 0) {
@@ -104,7 +118,7 @@ async function resolveOwnerUserId(explicitOwnerId, client) {
   }
 
   // Placeholder ownership until authentication is implemented.
-  const ownerId = await repo.findDefaultOwner(client)
+  const ownerId = await repo.findDefaultOwner(tx)
   if (!ownerId) {
     throw ApiError.unavailable(
       'No active core_users row exists to own new forms. Create a user first or send owner_user_id.',
@@ -113,8 +127,11 @@ async function resolveOwnerUserId(explicitOwnerId, client) {
   return ownerId
 }
 
-/** Lists every form with counts. */
+/** Lists every form with counts. Auto-closes expired ACTIVE forms for consistency. */
 export async function getForms() {
+  await repo.closeExpiredActiveForms().catch(() => {
+    // non-fatal; display still uses effectiveStatus
+  })
   const forms = await repo.listForms()
   return forms.map(toFormSummary)
 }
@@ -131,19 +148,19 @@ export async function createForm(body = {}) {
   const { errors, form, fields } = validateFormDefinition(body)
   assertNoErrors(errors)
 
-  return withTransaction(async (client) => {
-    if (await repo.formKeyExists(form.form_key, client)) {
+  return prisma.$transaction(async (tx) => {
+    if (await repo.formKeyExists(form.form_key, tx)) {
       throw ApiError.conflict(`A form with key "${form.form_key}" already exists.`)
     }
 
-    const ownerUserId = await resolveOwnerUserId(body.owner_user_id, client)
-    const created = await repo.insertForm(form, ownerUserId, client)
+    const ownerUserId = await resolveOwnerUserId(body.owner_user_id, tx)
+    const created = await repo.insertForm(form, ownerUserId, tx)
 
     if (fields.length > 0) {
       const inserted = await repo.insertFields(
         created.form_id,
         fields.map((entry) => entry.field),
-        client,
+        tx,
       )
 
       const fieldIds = []
@@ -155,7 +172,7 @@ export async function createForm(body = {}) {
         optionsByFieldId.set(fieldId, entry.options)
       }
 
-      await repo.replaceFieldOptions(fieldIds, optionsByFieldId, client)
+      await repo.replaceFieldOptions(fieldIds, optionsByFieldId, tx)
     }
 
     return toFormSummary({ ...created, field_count: fields.length, response_count: 0 })
@@ -167,12 +184,12 @@ export async function updateFormMetadata(formKey, body = {}) {
   const { errors, payload } = validateFormPayload(body, { partial: false })
   assertNoErrors(errors)
 
-  return withTransaction(async (client) => {
-    const existing = await repo.findFormByKey(formKey, client)
+  return prisma.$transaction(async (tx) => {
+    const existing = await repo.findFormByKey(formKey, tx)
     if (!existing) throw ApiError.notFound(`Form "${formKey}" was not found.`)
 
     if (payload.form_key !== existing.form_key) {
-      const { rows } = await client.query('SELECT 1 FROM adm_forms WHERE form_key = $1', [
+      const { rows } = await tx.query('SELECT 1 FROM adm_forms WHERE form_key = $1', [
         payload.form_key,
       ])
       if (rows.length > 0) {
@@ -180,11 +197,11 @@ export async function updateFormMetadata(formKey, body = {}) {
       }
     }
 
-    const updated = await repo.updateForm(existing.form_id, payload, client)
+    const updated = await repo.updateForm(existing.form_id, payload, tx)
 
     return toFormSummary({
       ...updated,
-      field_count: await repo.countActiveFields(existing.form_id, client),
+      field_count: await repo.countActiveFields(existing.form_id, tx),
       response_count: 0,
     })
   })
@@ -199,9 +216,9 @@ export async function saveFormDefinition(formKey, body = {}) {
   const { errors, form, fields } = validateFormDefinition(body)
   assertNoErrors(errors)
 
-  return withTransaction(async (client) => {
+  return prisma.$transaction(async (tx) => {
     // One statement returns the form, its fields and every save guard.
-    const snapshot = await repo.findFormForSave(formKey, client)
+    const snapshot = await repo.findFormForSave(formKey, tx)
     if (!snapshot) throw ApiError.notFound(`Form "${formKey}" was not found.`)
 
     const existing = snapshot.form
@@ -215,7 +232,7 @@ export async function saveFormDefinition(formKey, body = {}) {
     }
 
     if (form.form_key !== existing.form_key) {
-      const { rows } = await client.query('SELECT 1 FROM adm_forms WHERE form_key = $1', [
+      const { rows } = await tx.query('SELECT 1 FROM adm_forms WHERE form_key = $1', [
         form.form_key,
       ])
       if (rows.length > 0) {
@@ -223,7 +240,7 @@ export async function saveFormDefinition(formKey, body = {}) {
       }
     }
 
-const updated = await repo.updateForm(existing.form_id, form, client)
+const updated = await repo.updateForm(existing.form_id, form, tx)
   const ownedIds = new Set(existingFields.map((row) => Number(row.field_id)))
 
     const toUpdate = []
@@ -247,14 +264,14 @@ const updated = await repo.updateForm(existing.form_id, form, client)
 
     // Reused fields are rewritten in place so `field_id` stays stable for
     // existing answers and submission snapshots.
-    await repo.updateFields(existing.form_id, toUpdate, client)
+    await repo.updateFields(existing.form_id, toUpdate, tx)
 
     let inserted = new Map()
     if (toInsert.length > 0) {
       inserted = await repo.insertFields(
         existing.form_id,
         toInsert.map((entry) => entry.field),
-        client,
+        tx,
       )
     }
 
@@ -272,7 +289,7 @@ const updated = await repo.updateForm(existing.form_id, form, client)
       if (Number.isInteger(key)) optionsByFieldId.set(key, entry.options)
     }
 
-    await repo.replaceFieldOptions(optionFieldIds, optionsByFieldId, client)
+    await repo.replaceFieldOptions(optionFieldIds, optionsByFieldId, tx)
 
     const keptIds = new Set([
       ...toUpdate.map((field) => Number(field.field_id)),
@@ -295,9 +312,9 @@ const updated = await repo.updateForm(existing.form_id, form, client)
       }
     }
 
-    await repo.removeFields(staleToDeactivate, staleToDelete, client)
+    await repo.removeFields(staleToDeactivate, staleToDelete, tx)
 
-    const refreshed = await repo.findFormDefinition(updated.form_key, client)
+    const refreshed = await repo.findFormDefinition(updated.form_key, tx)
     const submissionCount = guards.hasSubmissions ? existing.response_count ?? 0 : 0
 
     return toBuilderDocument(
@@ -322,17 +339,17 @@ const updated = await repo.updateForm(existing.form_id, form, client)
 
 /** Deletes a form when it holds no submissions; otherwise refuses. */
 export async function deleteForm(formKey) {
-  return withTransaction(async (client) => {
-    const existing = await repo.findFormByKey(formKey, client)
+  return prisma.$transaction(async (tx) => {
+    const existing = await repo.findFormByKey(formKey, tx)
     if (!existing) throw ApiError.notFound(`Form "${formKey}" was not found.`)
 
-    if (await repo.formHasSubmissions(existing.form_id, client)) {
+    if (await repo.formHasSubmissions(existing.form_id, tx)) {
       throw ApiError.conflict(
         `"${existing.form_name}" has submissions and cannot be deleted. Close it instead so its history is preserved.`,
       )
     }
 
-    await repo.deleteForm(existing.form_id, client)
+    await repo.deleteForm(existing.form_id, tx)
     return { form_key: formKey, deleted: true }
   })
 }
@@ -358,8 +375,8 @@ export async function setFormStatuses(formIds = [], status) {
  * and the deadline is preserved as-is.
  */
 export async function publishForm(formKey) {
-  return withTransaction(async (client) => {
-    const snapshot = await repo.findFormForSave(formKey, client)
+  return prisma.$transaction(async (tx) => {
+    const snapshot = await repo.findFormForSave(formKey, tx)
     if (!snapshot) throw ApiError.notFound(`Form "${formKey}" was not found.`)
 
     const { form } = snapshot
@@ -378,7 +395,7 @@ export async function publishForm(formKey) {
       )
     }
 
-    const published = await repo.activateForm(form.form_id, client)
+    const published = await repo.activateForm(form.form_id, tx)
 
     return toFormSummary({
       ...published,
@@ -390,11 +407,11 @@ export async function publishForm(formKey) {
 
 /** Unpublishes a form by closing it, preserving its schedule and history. */
 export async function unpublishForm(formKey) {
-  return withTransaction(async (client) => {
-    const existing = await repo.findFormByKey(formKey, client)
+  return prisma.$transaction(async (tx) => {
+    const existing = await repo.findFormByKey(formKey, tx)
     if (!existing) throw ApiError.notFound(`Form "${formKey}" was not found.`)
 
-    const updated = await repo.setFormStatus(existing.form_id, 'CLOSED', client)
+    const updated = await repo.setFormStatus(existing.form_id, 'CLOSED', tx)
     return toFormSummary({
       ...updated,
       field_count: existing.field_count ?? 0,
@@ -405,15 +422,15 @@ export async function unpublishForm(formKey) {
 
 /** Copies a form definition into a new draft with a free key. */
 export async function duplicateForm(formKey) {
-  return withTransaction(async (client) => {
-    const definition = await repo.findFormDefinition(formKey, client)
+  return prisma.$transaction(async (tx) => {
+    const definition = await repo.findFormDefinition(formKey, tx)
     if (!definition) throw ApiError.notFound(`Form "${formKey}" was not found.`)
 
     const form = definition.form
-    const nextKey = await repo.findAvailableFormKey(`${form.form_key}-copy`, client)
+    const nextKey = await repo.findAvailableFormKey(`${form.form_key}-copy`, tx)
     const source = { ...form, form_key: nextKey }
 
-    const copy = await repo.duplicateForm(source, definition.fields, definition.options, client)
+    const copy = await repo.duplicateForm(source, definition.fields, definition.options, tx)
     return toFormSummary({ ...copy, field_count: definition.fields.length, response_count: 0 })
   })
 }

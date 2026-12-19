@@ -1,4 +1,14 @@
-import { query } from '../../../shared-features/backend/database/db.js'
+import prisma from '../../../shared-features/backend/database/prisma.js'
+
+const db = (client) => client ?? prisma
+async function q(client, sql, params = []) {
+  const c = db(client)
+  // Support both Prisma client/tx ($queryRawUnsafe) and legacy pg pool/client (query)
+  const rows = typeof c.$queryRawUnsafe === 'function'
+    ? await c.$queryRawUnsafe(sql, ...params)
+    : (await c.query(sql, params)).rows
+  return { rows }
+}
 
 /**
  * Data access for public form filling (`adm_form_submissions`,
@@ -10,8 +20,8 @@ import { query } from '../../../shared-features/backend/database/db.js'
  */
 
 /** Returns a form and only its fillable (active, visible) fields with options. */
-export async function findFillableForm(formKey, client = { query }) {
-  const { rows } = await client.query(
+export async function findFillableForm(formKey, client) {
+  const { rows } = await q(client,
     `SELECT
        f.form_id,
        f.form_key,
@@ -72,7 +82,7 @@ export async function insertSubmission(
   { formId, applicantName, applicantEmail, submissionNumber },
   client,
 ) {
-  const { rows } = await client.query(
+  const { rows } = await q(client,
     `INSERT INTO adm_form_submissions (
        form_id,
        submission_number,
@@ -92,8 +102,8 @@ export async function insertSubmission(
  * True when a prior submission already carries the same snapshot email. Used
  * only when the form settings forbid duplicate submissions.
  */
-export async function submissionExistsForEmail(formId, email, client = { query }) {
-  const { rows } = await client.query(
+export async function submissionExistsForEmail(formId, email, client) {
+  const { rows } = await q(client,
     `SELECT 1
        FROM adm_form_submissions
       WHERE form_id = $1 AND applicant_email_snapshot = $2
@@ -110,15 +120,15 @@ export async function submissionExistsForEmail(formId, email, client = { query }
 export async function insertAnswers(submissionId, answers, client) {
   if (answers.length === 0) return []
 
-  const { rows } = await client.query(
+  const { rows } = await q(client,
     `INSERT INTO adm_form_answers (
        submission_id, field_id, value_text, value_number, value_date, value_json,
        file_id, field_key_snapshot, field_label_snapshot, field_type_snapshot
      )
-     SELECT $1, d.field_id, d.value_text, d.value_number, d.value_date, d.value_json,
+     SELECT $1, d.field_id, d.value_text, d.value_number::numeric, d.value_date::date, d.value_json::jsonb,
             d.file_id, d.field_key_snapshot, d.field_label_snapshot, d.field_type_snapshot
        FROM unnest(
-             $2::bigint[], $3::text[], $4::numeric[], $5::date[], $6::jsonb[],
+             $2::bigint[], $3::text[], $4::text[], $5::text[], $6::text[],
              $7::bigint[], $8::text[], $9::text[], $10::text[]
            ) AS d(
              field_id, value_text, value_number, value_date, value_json,
@@ -145,7 +155,7 @@ export async function insertAnswers(submissionId, answers, client) {
 export async function insertAnswerOptions(entries, client) {
   if (entries.length === 0) return []
 
-  const { rows } = await client.query(
+  const { rows } = await q(client,
     `INSERT INTO adm_form_answer_options (answer_id, field_option_id)
      SELECT d.answer_id, d.field_option_id
        FROM unnest($1::bigint[], $2::bigint[]) AS d(answer_id, field_option_id)
@@ -153,6 +163,27 @@ export async function insertAnswerOptions(entries, client) {
     [entries.map((e) => e.answer_id), entries.map((e) => e.field_option_id)],
   )
   return rows
+}
+
+/**
+ * Records a submission status transition.
+ * Used to keep adm_application_status_history complete (including the initial
+ * SUBMITTED state recorded at public form submission).
+ */
+export async function insertStatusHistory(
+  { submissionId, fromStatus = null, toStatus, changedByUserId = null, reason = null },
+  client,
+) {
+  const { rows } = await q(
+    client,
+    `INSERT INTO adm_application_status_history (
+       submission_id, from_status, to_status, changed_by_user_id, reason
+     )
+     VALUES ($1, $2, $3, $4, $5)
+     RETURNING *`,
+    [submissionId, fromStatus, toStatus, changedByUserId, reason],
+  )
+  return rows[0]
 }
 
 /**
@@ -164,7 +195,7 @@ export async function insertAnswerOptions(entries, client) {
  * rendered without additional round-trips.
  */
 export async function findFormResponses(formKey) {
-  const formResult = await query(
+  const formResult = await q(undefined,
     `SELECT
        form_id,
        form_key,
@@ -184,7 +215,7 @@ export async function findFormResponses(formKey) {
   const form = formResult.rows[0]
   if (!form) return null
 
-  const { rows } = await query(
+  const { rows } = await q(undefined,
     `SELECT
        sub.submission_id,
        sub.submission_number,
@@ -249,4 +280,4 @@ export async function findFormResponses(formKey) {
 }
 
 /** Convenience wrapper used by read-only paths. */
-export { query }
+export { q as query }

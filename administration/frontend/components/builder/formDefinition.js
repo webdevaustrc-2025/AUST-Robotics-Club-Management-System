@@ -18,6 +18,25 @@ export const FIELD_TYPE_OPTIONS = [
   { value: 'file', label: 'File Upload' },
 ]
 
+/**
+ * Canonical Administration form types. Stored in `adm_forms.form_type`.
+ * This is the sole determiner of what the form is (GM recruitment, Sub-Exec
+ * recruitment, etc.). Add new types here when new form categories are needed.
+ */
+export const FORM_TYPE_OPTIONS = [
+  { value: 'general_member_recruitment', label: 'General Member Recruitment' },
+  { value: 'sub_executive_recruitment', label: 'Sub-Executive Recruitment' },
+  { value: 'workshop', label: 'Workshop' },
+  { value: 'bootcamp', label: 'Bootcamp' },
+  { value: 'other', label: 'Other' },
+]
+
+export const DEFAULT_FORM_TYPE = FORM_TYPE_OPTIONS[0].value
+
+export function getFormTypeLabel(value) {
+  return FORM_TYPE_OPTIONS.find((option) => option.value === value)?.label ?? value ?? '—'
+}
+
 const CHOICE_TYPES = ['select', 'multi-select']
 
 export function isChoiceType(type) {
@@ -71,7 +90,7 @@ export function createEmptyForm() {
     form_key: '',
     form_name: '',
     form_description: '',
-    form_type: 'Recruitment',
+    form_type: DEFAULT_FORM_TYPE,
     opening_time: null,
     closing_time: defaultApplicationDeadline(),
     status: 'DRAFT',
@@ -92,7 +111,7 @@ export function toBuilderForm(definition) {
     form_key: definition.form_key,
     form_name: definition.form_name ?? '',
     form_description: definition.form_description ?? '',
-    form_type: definition.form_type ?? 'Recruitment',
+    form_type: definition.form_type ?? DEFAULT_FORM_TYPE,
     opening_time: definition.opening_time ?? null,
     closing_time: definition.closing_time ?? null,
     status: definition.status ?? 'DRAFT',
