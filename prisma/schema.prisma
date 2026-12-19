@@ -1,0 +1,1070 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model adm_application_reviews {
+  application_review_id BigInt               @id @default(autoincrement())
+  submission_id         BigInt
+  reviewer_user_id      BigInt
+  selection_status      String               @db.VarChar(30)
+  remarks               String?
+  reviewed_at           DateTime             @default(now()) @db.Timestamptz(6)
+  created_at            DateTime             @default(now()) @db.Timestamptz(6)
+  core_users            core_users           @relation(fields: [reviewer_user_id], references: [user_id], onUpdate: NoAction)
+  adm_form_submissions  adm_form_submissions @relation(fields: [submission_id], references: [submission_id], onUpdate: NoAction)
+
+  @@index([reviewer_user_id], map: "idx_adm_application_reviews_reviewer")
+  @@index([submission_id], map: "idx_adm_application_reviews_submission")
+}
+
+model adm_application_status_history {
+  application_status_history_id BigInt               @id @default(autoincrement())
+  submission_id                 BigInt
+  from_status                   String?              @db.VarChar(30)
+  to_status                     String               @db.VarChar(30)
+  changed_by_user_id            BigInt?
+  reason                        String?              @db.VarChar(500)
+  created_at                    DateTime             @default(now()) @db.Timestamptz(6)
+  core_users                    core_users?          @relation(fields: [changed_by_user_id], references: [user_id], onUpdate: NoAction)
+  adm_form_submissions          adm_form_submissions @relation(fields: [submission_id], references: [submission_id], onUpdate: NoAction)
+
+  @@index([submission_id], map: "idx_adm_application_status_history_submission")
+}
+
+model adm_email_campaign_recipients {
+  campaign_recipient_id BigInt                @id @default(autoincrement())
+  email_campaign_id     BigInt
+  user_id               BigInt?
+  member_id             BigInt?
+  submission_id         BigInt?
+  message_id            BigInt?
+  recipient_name        String?               @db.VarChar(200)
+  recipient_email       String                @db.VarChar(255)
+  status                String                @default("PENDING") @db.VarChar(30)
+  created_at            DateTime              @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime              @default(now()) @db.Timestamptz(6)
+  adm_email_campaigns   adm_email_campaigns   @relation(fields: [email_campaign_id], references: [email_campaign_id], onUpdate: NoAction)
+  core_members          core_members?         @relation(fields: [member_id], references: [member_id], onUpdate: NoAction)
+  infra_email_messages  infra_email_messages? @relation(fields: [message_id], references: [message_id], onUpdate: NoAction)
+  adm_form_submissions  adm_form_submissions? @relation(fields: [submission_id], references: [submission_id], onUpdate: NoAction)
+  core_users            core_users?           @relation(fields: [user_id], references: [user_id], onUpdate: NoAction)
+
+  @@unique([email_campaign_id, recipient_email], map: "uk_adm_campaign_recipient_email")
+  @@index([email_campaign_id, status], map: "idx_adm_campaign_recipients_status")
+}
+
+model adm_email_campaigns {
+  email_campaign_id             BigInt                          @id @default(autoincrement())
+  campaign_name                 String                          @db.VarChar(255)
+  campaign_type                 String                          @db.VarChar(80)
+  form_id                       BigInt?
+  template_id                   BigInt?
+  created_by_user_id            BigInt
+  target_definition             Json?
+  status                        String                          @default("DRAFT") @db.VarChar(30)
+  scheduled_at                  DateTime?                       @db.Timestamptz(6)
+  started_at                    DateTime?                       @db.Timestamptz(6)
+  completed_at                  DateTime?                       @db.Timestamptz(6)
+  created_at                    DateTime                        @default(now()) @db.Timestamptz(6)
+  updated_at                    DateTime                        @default(now()) @db.Timestamptz(6)
+  adm_email_campaign_recipients adm_email_campaign_recipients[]
+  core_users                    core_users                      @relation(fields: [created_by_user_id], references: [user_id], onUpdate: NoAction)
+  adm_forms                     adm_forms?                      @relation(fields: [form_id], references: [form_id], onUpdate: NoAction)
+  infra_email_templates         infra_email_templates?          @relation(fields: [template_id], references: [template_id], onUpdate: NoAction)
+
+  @@index([form_id], map: "idx_adm_email_campaigns_form")
+  @@index([status], map: "idx_adm_email_campaigns_status")
+}
+
+model adm_form_answer_options {
+  answer_option_id       BigInt                 @id @default(autoincrement())
+  answer_id              BigInt
+  field_option_id        BigInt
+  created_at             DateTime               @default(now()) @db.Timestamptz(6)
+  adm_form_answers       adm_form_answers       @relation(fields: [answer_id], references: [answer_id], onDelete: Cascade, onUpdate: NoAction)
+  adm_form_field_options adm_form_field_options @relation(fields: [field_option_id], references: [field_option_id], onUpdate: NoAction)
+
+  @@unique([answer_id, field_option_id], map: "uk_adm_form_answer_options")
+}
+
+model adm_form_answers {
+  answer_id               BigInt                    @id @default(autoincrement())
+  submission_id           BigInt
+  field_id                BigInt
+  value_text              String?
+  value_number            Decimal?                  @db.Decimal(18, 4)
+  value_date              DateTime?                 @db.Date
+  value_json              Json?
+  file_id                 BigInt?
+  field_key_snapshot      String                    @db.VarChar(120)
+  field_label_snapshot    String                    @db.VarChar(255)
+  field_type_snapshot     String                    @db.VarChar(50)
+  created_at              DateTime                  @default(now()) @db.Timestamptz(6)
+  updated_at              DateTime                  @default(now()) @db.Timestamptz(6)
+  adm_form_answer_options adm_form_answer_options[]
+  adm_form_fields         adm_form_fields           @relation(fields: [field_id], references: [field_id], onUpdate: NoAction)
+  infra_files             infra_files?              @relation(fields: [file_id], references: [file_id], onUpdate: NoAction)
+  adm_form_submissions    adm_form_submissions      @relation(fields: [submission_id], references: [submission_id], onUpdate: NoAction)
+
+  @@unique([submission_id, field_id], map: "uk_adm_form_answers")
+  @@index([field_id], map: "idx_adm_form_answers_field")
+}
+
+model adm_form_field_options {
+  field_option_id         BigInt                    @id @default(autoincrement())
+  field_id                BigInt
+  option_value            String                    @db.VarChar(255)
+  option_label            String                    @db.VarChar(255)
+  sort_order              Int                       @default(0)
+  active                  Boolean                   @default(true)
+  created_at              DateTime                  @default(now()) @db.Timestamptz(6)
+  updated_at              DateTime                  @default(now()) @db.Timestamptz(6)
+  adm_form_answer_options adm_form_answer_options[]
+  adm_form_fields         adm_form_fields           @relation(fields: [field_id], references: [field_id], onUpdate: NoAction)
+
+  @@unique([field_id, option_value], map: "uk_adm_form_field_options_value")
+  @@index([field_id, sort_order], map: "idx_adm_form_field_options_sort")
+}
+
+model adm_form_fields {
+  field_id               BigInt                   @id @default(autoincrement())
+  form_id                BigInt
+  field_key              String                   @db.VarChar(120)
+  label                  String                   @db.VarChar(255)
+  field_type             String                   @db.VarChar(50)
+  validation_rule        Json?
+  sort_order             Int                      @default(0)
+  visibility             String                   @default("VISIBLE") @db.VarChar(30)
+  required_flag          Boolean                  @default(false)
+  status                 String                   @default("ACTIVE") @db.VarChar(30)
+  created_at             DateTime                 @default(now()) @db.Timestamptz(6)
+  updated_at             DateTime                 @default(now()) @db.Timestamptz(6)
+  adm_form_answers       adm_form_answers[]
+  adm_form_field_options adm_form_field_options[]
+  adm_forms              adm_forms                @relation(fields: [form_id], references: [form_id], onUpdate: NoAction)
+
+  @@unique([form_id, field_key], map: "uk_adm_form_fields_key")
+  @@index([form_id, sort_order], map: "idx_adm_form_fields_sort")
+}
+
+model adm_form_submissions {
+  submission_id                  BigInt                           @id @default(autoincrement())
+  form_id                        BigInt
+  applicant_user_id              BigInt?
+  submission_number              String                           @unique(map: "uk_adm_form_submissions_number") @db.VarChar(120)
+  applicant_name_snapshot        String?                          @db.VarChar(200)
+  applicant_email_snapshot       String?                          @db.VarChar(255)
+  status                         String                           @default("DRAFT") @db.VarChar(30)
+  submitted_at                   DateTime?                        @db.Timestamptz(6)
+  withdrawn_at                   DateTime?                        @db.Timestamptz(6)
+  reviewed_at                    DateTime?                        @db.Timestamptz(6)
+  created_at                     DateTime                         @default(now()) @db.Timestamptz(6)
+  updated_at                     DateTime                         @default(now()) @db.Timestamptz(6)
+  adm_application_reviews        adm_application_reviews[]
+  adm_application_status_history adm_application_status_history[]
+  adm_email_campaign_recipients  adm_email_campaign_recipients[]
+  adm_form_answers               adm_form_answers[]
+  core_users                     core_users?                      @relation(fields: [applicant_user_id], references: [user_id], onUpdate: NoAction)
+  adm_forms                      adm_forms                        @relation(fields: [form_id], references: [form_id], onUpdate: NoAction)
+
+  @@index([applicant_user_id], map: "idx_adm_form_submissions_applicant")
+  @@index([form_id, status], map: "idx_adm_form_submissions_form_status")
+}
+
+model adm_forms {
+  form_id              BigInt                 @id @default(autoincrement())
+  form_key             String                 @unique(map: "uk_adm_forms_key") @db.VarChar(120)
+  form_name            String                 @db.VarChar(255)
+  form_description     String?
+  form_type            String                 @db.VarChar(80)
+  opening_time         DateTime?              @db.Timestamptz(6)
+  closing_time         DateTime?              @db.Timestamptz(6)
+  owner_user_id        BigInt
+  status               String                 @default("DRAFT") @db.VarChar(30)
+  settings             Json?
+  created_at           DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime               @default(now()) @db.Timestamptz(6)
+  adm_email_campaigns  adm_email_campaigns[]
+  adm_form_fields      adm_form_fields[]
+  adm_form_submissions adm_form_submissions[]
+  core_users           core_users             @relation(fields: [owner_user_id], references: [user_id], onUpdate: NoAction)
+
+  @@index([status], map: "idx_adm_forms_status")
+  @@index([form_type], map: "idx_adm_forms_type")
+}
+
+model adm_member_certificates {
+  member_certificate_id     BigInt                     @id @default(autoincrement())
+  panel_membership_id       BigInt                     @unique(map: "uk_adm_member_certificates_membership")
+  certificate_number        String                     @unique(map: "uk_adm_member_certificates_number") @db.VarChar(120)
+  document_template_id      BigInt?
+  generated_document_id     BigInt?                    @unique(map: "uk_adm_member_certificates_document")
+  snapshot_date             DateTime                   @db.Date
+  member_name_snapshot      String                     @db.VarChar(200)
+  term_snapshot             String                     @db.VarChar(200)
+  position_snapshot         String                     @db.VarChar(150)
+  team_snapshot             String?                    @db.VarChar(150)
+  status                    String                     @default("PENDING") @db.VarChar(30)
+  issued_at                 DateTime?                  @db.Timestamptz(6)
+  available_at              DateTime?                  @db.Timestamptz(6)
+  delivered_at              DateTime?                  @db.Timestamptz(6)
+  created_at                DateTime                   @default(now()) @db.Timestamptz(6)
+  updated_at                DateTime                   @default(now()) @db.Timestamptz(6)
+  infra_document_templates  infra_document_templates?  @relation(fields: [document_template_id], references: [document_template_id], onUpdate: NoAction)
+  infra_generated_documents infra_generated_documents? @relation(fields: [generated_document_id], references: [generated_document_id], onUpdate: NoAction)
+  adm_panel_memberships     adm_panel_memberships      @relation(fields: [panel_membership_id], references: [panel_membership_id], onUpdate: NoAction)
+}
+
+model adm_panel_memberships {
+  panel_membership_id     BigInt                   @id @default(autoincrement())
+  panel_term_id           BigInt
+  member_id               BigInt
+  position_id             BigInt
+  team_id                 BigInt?
+  appointed_at            DateTime                 @db.Date
+  ended_at                DateTime?                @db.Date
+  status                  String                   @default("ACTIVE") @db.VarChar(30)
+  notes                   String?                  @db.VarChar(500)
+  created_at              DateTime                 @default(now()) @db.Timestamptz(6)
+  updated_at              DateTime                 @default(now()) @db.Timestamptz(6)
+  adm_member_certificates adm_member_certificates?
+  core_members            core_members             @relation(fields: [member_id], references: [member_id], onUpdate: NoAction)
+  adm_panel_terms         adm_panel_terms          @relation(fields: [panel_term_id], references: [panel_term_id], onUpdate: NoAction)
+  adm_positions           adm_positions            @relation(fields: [position_id], references: [position_id], onUpdate: NoAction)
+  adm_teams               adm_teams?               @relation(fields: [team_id], references: [team_id], onDelete: Restrict, onUpdate: NoAction)
+  adm_task_assignees      adm_task_assignees[]
+  adm_tasks               adm_tasks[]
+
+  @@unique([panel_term_id, member_id, position_id, team_id, appointed_at], map: "uk_adm_panel_memberships_history")
+  @@index([member_id], map: "idx_adm_panel_memberships_member")
+  @@index([position_id], map: "idx_adm_panel_memberships_position")
+  @@index([panel_term_id, team_id], map: "idx_adm_panel_memberships_term_team")
+}
+
+model adm_panel_terms {
+  panel_term_id         BigInt                  @id @default(autoincrement())
+  panel_title           String                  @unique(map: "uk_adm_panel_terms_title") @db.VarChar(200)
+  start_date            DateTime                @db.Date
+  end_date              DateTime                @db.Date
+  status                String                  @default("PLANNED") @db.VarChar(30)
+  notes                 String?
+  created_at            DateTime                @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime                @default(now()) @db.Timestamptz(6)
+  adm_panel_memberships adm_panel_memberships[]
+  adm_tasks             adm_tasks[]
+}
+
+model adm_positions {
+  position_id           BigInt                  @id @default(autoincrement())
+  position_key          String                  @unique(map: "uk_adm_positions_key") @db.VarChar(100)
+  position_name         String                  @unique(map: "uk_adm_positions_name") @db.VarChar(150)
+  hierarchy_level       Int                     @default(0)
+  sort_order            Int                     @default(0)
+  can_assign_tasks      Boolean                 @default(false)
+  status                String                  @default("ACTIVE") @db.VarChar(30)
+  created_at            DateTime                @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime                @default(now()) @db.Timestamptz(6)
+  adm_panel_memberships adm_panel_memberships[]
+}
+
+model adm_task_assignees {
+  task_assignee_id      BigInt                 @id @default(autoincrement())
+  task_id               BigInt
+  panel_membership_id   BigInt
+  assigned_by_user_id   BigInt?
+  assigned_at           DateTime               @default(now()) @db.Timestamptz(6)
+  status                String                 @default("ASSIGNED") @db.VarChar(30)
+  completed_at          DateTime?              @db.Timestamptz(6)
+  created_at            DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime               @default(now()) @db.Timestamptz(6)
+  core_users            core_users?            @relation(fields: [assigned_by_user_id], references: [user_id], onUpdate: NoAction)
+  adm_panel_memberships adm_panel_memberships  @relation(fields: [panel_membership_id], references: [panel_membership_id], onUpdate: NoAction)
+  adm_tasks             adm_tasks              @relation(fields: [task_id], references: [task_id], onUpdate: NoAction)
+  adm_task_submissions  adm_task_submissions[]
+
+  @@unique([task_id, panel_membership_id], map: "uk_adm_task_assignees")
+  @@index([panel_membership_id], map: "idx_adm_task_assignees_membership")
+}
+
+model adm_task_comments {
+  task_comment_id         BigInt              @id @default(autoincrement())
+  task_id                 BigInt
+  author_user_id          BigInt
+  parent_comment_id       BigInt?
+  comment_type            String              @default("COMMENT") @db.VarChar(30)
+  body                    String
+  created_at              DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at              DateTime            @default(now()) @db.Timestamptz(6)
+  core_users              core_users          @relation(fields: [author_user_id], references: [user_id], onUpdate: NoAction)
+  adm_task_comments       adm_task_comments?  @relation("adm_task_commentsToadm_task_comments", fields: [parent_comment_id], references: [task_comment_id], onUpdate: NoAction)
+  other_adm_task_comments adm_task_comments[] @relation("adm_task_commentsToadm_task_comments")
+  adm_tasks               adm_tasks           @relation(fields: [task_id], references: [task_id], onUpdate: NoAction)
+
+  @@index([author_user_id], map: "idx_adm_task_comments_author")
+  @@index([task_id], map: "idx_adm_task_comments_task")
+}
+
+model adm_task_status_history {
+  task_status_history_id BigInt      @id @default(autoincrement())
+  task_id                BigInt
+  from_status            String?     @db.VarChar(30)
+  to_status              String      @db.VarChar(30)
+  changed_by_user_id     BigInt?
+  reason                 String?     @db.VarChar(500)
+  created_at             DateTime    @default(now()) @db.Timestamptz(6)
+  core_users             core_users? @relation(fields: [changed_by_user_id], references: [user_id], onUpdate: NoAction)
+  adm_tasks              adm_tasks   @relation(fields: [task_id], references: [task_id], onUpdate: NoAction)
+
+  @@index([task_id], map: "idx_adm_task_status_history_task")
+}
+
+model adm_task_submission_files {
+  task_submission_file_id BigInt               @id @default(autoincrement())
+  task_submission_id      BigInt
+  file_id                 BigInt
+  created_at              DateTime             @default(now()) @db.Timestamptz(6)
+  infra_files             infra_files          @relation(fields: [file_id], references: [file_id], onUpdate: NoAction)
+  adm_task_submissions    adm_task_submissions @relation(fields: [task_submission_id], references: [task_submission_id], onUpdate: NoAction)
+
+  @@unique([task_submission_id, file_id], map: "uk_adm_task_submission_files")
+}
+
+model adm_task_submission_reviews {
+  task_submission_review_id BigInt               @id @default(autoincrement())
+  task_submission_id        BigInt
+  reviewer_user_id          BigInt
+  review_status             String               @db.VarChar(30)
+  remarks                   String?
+  reviewed_at               DateTime             @default(now()) @db.Timestamptz(6)
+  created_at                DateTime             @default(now()) @db.Timestamptz(6)
+  core_users                core_users           @relation(fields: [reviewer_user_id], references: [user_id], onUpdate: NoAction)
+  adm_task_submissions      adm_task_submissions @relation(fields: [task_submission_id], references: [task_submission_id], onUpdate: NoAction)
+
+  @@index([task_submission_id], map: "idx_adm_task_submission_reviews_submission")
+}
+
+model adm_task_submissions {
+  task_submission_id          BigInt                        @id @default(autoincrement())
+  task_assignee_id            BigInt
+  version_no                  Int
+  submission_text             String?
+  submission_link             String?                       @db.VarChar(1000)
+  status                      String                        @default("SUBMITTED") @db.VarChar(30)
+  submitted_at                DateTime                      @default(now()) @db.Timestamptz(6)
+  created_at                  DateTime                      @default(now()) @db.Timestamptz(6)
+  updated_at                  DateTime                      @default(now()) @db.Timestamptz(6)
+  adm_task_submission_files   adm_task_submission_files[]
+  adm_task_submission_reviews adm_task_submission_reviews[]
+  adm_task_assignees          adm_task_assignees            @relation(fields: [task_assignee_id], references: [task_assignee_id], onUpdate: NoAction)
+
+  @@unique([task_assignee_id, version_no], map: "uk_adm_task_submissions_version")
+  @@index([status], map: "idx_adm_task_submissions_status")
+}
+
+model adm_tasks {
+  task_id                 BigInt                    @id @default(autoincrement())
+  panel_term_id           BigInt
+  team_id                 BigInt
+  assigner_membership_id  BigInt
+  task_title              String                    @db.VarChar(255)
+  task_description        String?
+  priority                String                    @default("MEDIUM") @db.VarChar(30)
+  status                  String                    @default("TODO") @db.VarChar(30)
+  due_at                  DateTime?                 @db.Timestamptz(6)
+  blocked_reason          String?                   @db.VarChar(500)
+  completed_at            DateTime?                 @db.Timestamptz(6)
+  created_at              DateTime                  @default(now()) @db.Timestamptz(6)
+  updated_at              DateTime                  @default(now()) @db.Timestamptz(6)
+  adm_task_assignees      adm_task_assignees[]
+  adm_task_comments       adm_task_comments[]
+  adm_task_status_history adm_task_status_history[]
+  adm_panel_memberships   adm_panel_memberships     @relation(fields: [assigner_membership_id], references: [panel_membership_id], onUpdate: NoAction)
+  adm_panel_terms         adm_panel_terms           @relation(fields: [panel_term_id], references: [panel_term_id], onUpdate: NoAction)
+  adm_teams               adm_teams                 @relation(fields: [team_id], references: [team_id], onUpdate: NoAction)
+
+  @@index([assigner_membership_id], map: "idx_adm_tasks_assigner")
+  @@index([due_at], map: "idx_adm_tasks_due_at")
+  @@index([team_id, status], map: "idx_adm_tasks_team_status")
+}
+
+model adm_teams {
+  team_id               BigInt                  @id @default(autoincrement())
+  team_key              String                  @unique(map: "uk_adm_teams_key") @db.VarChar(100)
+  team_name             String                  @unique(map: "uk_adm_teams_name") @db.VarChar(150)
+  description           String?                 @db.VarChar(500)
+  status                String                  @default("ACTIVE") @db.VarChar(30)
+  created_at            DateTime                @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime                @default(now()) @db.Timestamptz(6)
+  adm_panel_memberships adm_panel_memberships[]
+  adm_tasks             adm_tasks[]
+}
+
+model core_members {
+  member_id                     BigInt                          @id @default(autoincrement())
+  user_id                       BigInt?                         @unique(map: "uk_core_members_user")
+  member_code                   String                          @unique(map: "uk_core_members_member_code") @db.VarChar(100)
+  member_name                   String                          @db.VarChar(200)
+  primary_email                 String?                         @db.VarChar(255)
+  joined_at                     DateTime?                       @db.Date
+  left_at                       DateTime?                       @db.Date
+  status                        String                          @default("ACTIVE") @db.VarChar(30)
+  created_at                    DateTime                        @default(now()) @db.Timestamptz(6)
+  updated_at                    DateTime                        @default(now()) @db.Timestamptz(6)
+  adm_email_campaign_recipients adm_email_campaign_recipients[]
+  adm_panel_memberships         adm_panel_memberships[]
+  core_users                    core_users?                     @relation(fields: [user_id], references: [user_id], onUpdate: NoAction)
+
+  @@index([status], map: "idx_core_members_status")
+}
+
+model core_permissions {
+  permission_id         BigInt                  @id @default(autoincrement())
+  permission_key        String                  @unique(map: "uk_core_permissions_key") @db.VarChar(150)
+  permission_name       String                  @db.VarChar(200)
+  module_scope          String                  @default("GLOBAL") @db.VarChar(30)
+  description           String?                 @db.VarChar(500)
+  created_at            DateTime                @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime                @default(now()) @db.Timestamptz(6)
+  core_role_permissions core_role_permissions[]
+}
+
+model core_role_permissions {
+  role_permission_id BigInt           @id @default(autoincrement())
+  role_id            BigInt
+  permission_id      BigInt
+  created_at         DateTime         @default(now()) @db.Timestamptz(6)
+  core_permissions   core_permissions @relation(fields: [permission_id], references: [permission_id], onDelete: Cascade, onUpdate: NoAction)
+  core_roles         core_roles       @relation(fields: [role_id], references: [role_id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([role_id, permission_id], map: "uk_core_role_permissions")
+}
+
+model core_roles {
+  role_id               BigInt                  @id @default(autoincrement())
+  role_key              String                  @unique(map: "uk_core_roles_key") @db.VarChar(100)
+  role_name             String                  @db.VarChar(150)
+  module_scope          String                  @default("GLOBAL") @db.VarChar(30)
+  description           String?                 @db.VarChar(500)
+  status                String                  @default("ACTIVE") @db.VarChar(30)
+  created_at            DateTime                @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime                @default(now()) @db.Timestamptz(6)
+  core_role_permissions core_role_permissions[]
+  core_user_roles       core_user_roles[]
+  evt_event_staff       evt_event_staff[]
+}
+
+model core_user_profiles {
+  user_profile_id BigInt       @id @default(autoincrement())
+  user_id         BigInt       @unique(map: "uk_core_user_profiles_user")
+  full_name       String       @db.VarChar(200)
+  phone           String?      @db.VarChar(50)
+  gender          String?      @db.VarChar(30)
+  date_of_birth   DateTime?    @db.Date
+  photo_file_id   BigInt?
+  address_text    String?      @db.VarChar(500)
+  created_at      DateTime     @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime     @default(now()) @db.Timestamptz(6)
+  infra_files     infra_files? @relation(fields: [photo_file_id], references: [file_id], onUpdate: NoAction)
+  core_users      core_users   @relation(fields: [user_id], references: [user_id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model core_user_roles {
+  user_role_id                                               BigInt      @id @default(autoincrement())
+  user_id                                                    BigInt
+  role_id                                                    BigInt
+  scope_module                                               String?     @db.VarChar(30)
+  scope_entity_id                                            BigInt?
+  assigned_by_user_id                                        BigInt?
+  assigned_at                                                DateTime    @default(now()) @db.Timestamptz(6)
+  expires_at                                                 DateTime?   @db.Timestamptz(6)
+  status                                                     String      @default("ACTIVE") @db.VarChar(30)
+  core_users_core_user_roles_assigned_by_user_idTocore_users core_users? @relation("core_user_roles_assigned_by_user_idTocore_users", fields: [assigned_by_user_id], references: [user_id], onUpdate: NoAction)
+  core_roles                                                 core_roles  @relation(fields: [role_id], references: [role_id], onDelete: Cascade, onUpdate: NoAction)
+  core_users_core_user_roles_user_idTocore_users             core_users  @relation("core_user_roles_user_idTocore_users", fields: [user_id], references: [user_id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([user_id, role_id, scope_module, scope_entity_id], map: "uk_core_user_roles_scope")
+  @@index([role_id], map: "idx_core_user_roles_role")
+  @@index([user_id], map: "idx_core_user_roles_user")
+}
+
+model core_users {
+  user_id                                                         BigInt                           @id @default(autoincrement())
+  email                                                           String                           @unique(map: "uk_core_users_email") @db.VarChar(255)
+  password_hash                                                   String?                          @db.VarChar(255)
+  auth_provider                                                   String                           @default("LOCAL") @db.VarChar(50)
+  status                                                          String                           @default("ACTIVE") @db.VarChar(30)
+  email_verified_at                                               DateTime?                        @db.Timestamptz(6)
+  last_login_at                                                   DateTime?                        @db.Timestamptz(6)
+  created_at                                                      DateTime                         @default(now()) @db.Timestamptz(6)
+  updated_at                                                      DateTime                         @default(now()) @db.Timestamptz(6)
+  adm_application_reviews                                         adm_application_reviews[]
+  adm_application_status_history                                  adm_application_status_history[]
+  adm_email_campaign_recipients                                   adm_email_campaign_recipients[]
+  adm_email_campaigns                                             adm_email_campaigns[]
+  adm_form_submissions                                            adm_form_submissions[]
+  adm_forms                                                       adm_forms[]
+  adm_task_assignees                                              adm_task_assignees[]
+  adm_task_comments                                               adm_task_comments[]
+  adm_task_status_history                                         adm_task_status_history[]
+  adm_task_submission_reviews                                     adm_task_submission_reviews[]
+  core_members                                                    core_members?
+  core_user_profiles                                              core_user_profiles?
+  core_user_roles_core_user_roles_assigned_by_user_idTocore_users core_user_roles[]                @relation("core_user_roles_assigned_by_user_idTocore_users")
+  core_user_roles_core_user_roles_user_idTocore_users             core_user_roles[]                @relation("core_user_roles_user_idTocore_users")
+  evt_attendance                                                  evt_attendance[]
+  evt_certificate_eligibility                                     evt_certificate_eligibility[]
+  evt_event_staff                                                 evt_event_staff[]
+  evt_participants                                                evt_participants[]
+  evt_result_revisions                                            evt_result_revisions[]
+  evt_service_usage                                               evt_service_usage[]
+  infra_audit_logs                                                infra_audit_logs[]
+  infra_document_templates                                        infra_document_templates[]
+  infra_email_messages                                            infra_email_messages[]
+  infra_email_templates                                           infra_email_templates[]
+  infra_files                                                     infra_files[]
+  infra_generated_documents                                       infra_generated_documents[]
+}
+
+model evt_attendance {
+  attendance_id      BigInt             @id @default(autoincrement())
+  session_id         BigInt
+  registration_id    BigInt
+  operator_user_id   BigInt?
+  checked_in_at      DateTime?          @db.Timestamptz(6)
+  checked_out_at     DateTime?          @db.Timestamptz(6)
+  status             String             @default("PRESENT") @db.VarChar(30)
+  created_at         DateTime           @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime           @default(now()) @db.Timestamptz(6)
+  core_users         core_users?        @relation(fields: [operator_user_id], references: [user_id], onUpdate: NoAction)
+  evt_registrations  evt_registrations  @relation(fields: [registration_id], references: [registration_id], onUpdate: NoAction)
+  evt_event_sessions evt_event_sessions @relation(fields: [session_id], references: [session_id], onUpdate: NoAction)
+
+  @@unique([session_id, registration_id], map: "uk_evt_attendance_session_registration")
+  @@index([registration_id], map: "idx_evt_attendance_registration")
+}
+
+model evt_certificate_eligibility {
+  eligibility_id            BigInt                     @id @default(autoincrement())
+  registration_id           BigInt
+  registration_segment_id   BigInt?
+  eligibility_type          String                     @db.VarChar(50)
+  eligible                  Boolean                    @default(false)
+  reason                    String?                    @db.VarChar(500)
+  evaluated_at              DateTime                   @default(now()) @db.Timestamptz(6)
+  evaluated_by_user_id      BigInt?
+  created_at                DateTime                   @default(now()) @db.Timestamptz(6)
+  updated_at                DateTime                   @default(now()) @db.Timestamptz(6)
+  core_users                core_users?                @relation(fields: [evaluated_by_user_id], references: [user_id], onUpdate: NoAction)
+  evt_registrations         evt_registrations          @relation(fields: [registration_id], references: [registration_id], onUpdate: NoAction)
+  evt_registration_segments evt_registration_segments? @relation(fields: [registration_segment_id], references: [registration_segment_id], onDelete: Restrict, onUpdate: NoAction)
+  evt_certificates          evt_certificates?
+
+  @@unique([registration_id, registration_segment_id, eligibility_type], map: "uk_evt_certificate_eligibility")
+  @@index([registration_id], map: "idx_evt_certificate_eligibility_registration")
+}
+
+model evt_certificates {
+  certificate_id              BigInt                      @id @default(autoincrement())
+  eligibility_id              BigInt                      @unique(map: "uk_evt_certificates_eligibility")
+  certificate_number          String                      @unique(map: "uk_evt_certificates_number") @db.VarChar(120)
+  document_template_id        BigInt?
+  generated_document_id       BigInt?                     @unique(map: "uk_evt_certificates_generated_document")
+  recipient_name_snapshot     String                      @db.VarChar(200)
+  event_name_snapshot         String                      @db.VarChar(255)
+  segment_name_snapshot       String?                     @db.VarChar(255)
+  position_snapshot           String?                     @db.VarChar(100)
+  status                      String                      @default("PENDING") @db.VarChar(30)
+  issued_at                   DateTime?                   @db.Timestamptz(6)
+  available_at                DateTime?                   @db.Timestamptz(6)
+  delivered_at                DateTime?                   @db.Timestamptz(6)
+  created_at                  DateTime                    @default(now()) @db.Timestamptz(6)
+  updated_at                  DateTime                    @default(now()) @db.Timestamptz(6)
+  infra_document_templates    infra_document_templates?   @relation(fields: [document_template_id], references: [document_template_id], onUpdate: NoAction)
+  evt_certificate_eligibility evt_certificate_eligibility @relation(fields: [eligibility_id], references: [eligibility_id], onUpdate: NoAction)
+  infra_generated_documents   infra_generated_documents?  @relation(fields: [generated_document_id], references: [generated_document_id], onUpdate: NoAction)
+}
+
+model evt_event_segments {
+  segment_id                BigInt                      @id @default(autoincrement())
+  event_id                  BigInt
+  segment_code              String?                     @db.VarChar(100)
+  name                      String                      @db.VarChar(255)
+  description               String?
+  capacity                  Int?
+  start_at                  DateTime?                   @db.Timestamptz(6)
+  end_at                    DateTime?                   @db.Timestamptz(6)
+  status                    String                      @default("DRAFT") @db.VarChar(30)
+  rules                     Json?
+  result_configuration      Json?
+  created_at                DateTime                    @default(now()) @db.Timestamptz(6)
+  updated_at                DateTime                    @default(now()) @db.Timestamptz(6)
+  evt_events                evt_events                  @relation(fields: [event_id], references: [event_id], onUpdate: NoAction)
+  evt_event_sessions        evt_event_sessions[]
+  evt_registration_segments evt_registration_segments[]
+
+  @@unique([event_id, segment_code], map: "uk_evt_event_segments_code")
+  @@index([event_id], map: "idx_evt_event_segments_event")
+  @@index([status], map: "idx_evt_event_segments_status")
+}
+
+model evt_event_services {
+  event_service_id  BigInt              @id @default(autoincrement())
+  event_id          BigInt
+  service_type_id   BigInt
+  name              String              @db.VarChar(150)
+  configuration     Json?
+  active            Boolean             @default(true)
+  multi_use         Boolean             @default(false)
+  created_at        DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime            @default(now()) @db.Timestamptz(6)
+  evt_events        evt_events          @relation(fields: [event_id], references: [event_id], onUpdate: NoAction)
+  evt_service_types evt_service_types   @relation(fields: [service_type_id], references: [service_type_id], onUpdate: NoAction)
+  evt_service_usage evt_service_usage[]
+
+  @@unique([event_id, name], map: "uk_evt_event_services_name")
+  @@index([service_type_id], map: "idx_evt_event_services_type")
+}
+
+model evt_event_sessions {
+  session_id         BigInt              @id @default(autoincrement())
+  event_id           BigInt
+  segment_id         BigInt?
+  name               String              @db.VarChar(200)
+  start_at           DateTime?           @db.Timestamptz(6)
+  end_at             DateTime?           @db.Timestamptz(6)
+  status             String              @default("SCHEDULED") @db.VarChar(30)
+  created_at         DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime            @default(now()) @db.Timestamptz(6)
+  evt_attendance     evt_attendance[]
+  evt_events         evt_events          @relation(fields: [event_id], references: [event_id], onUpdate: NoAction)
+  evt_event_segments evt_event_segments? @relation(fields: [segment_id], references: [segment_id], onUpdate: NoAction)
+
+  @@index([event_id], map: "idx_evt_event_sessions_event")
+  @@index([segment_id], map: "idx_evt_event_sessions_segment")
+}
+
+model evt_event_staff {
+  event_staff_id BigInt     @id @default(autoincrement())
+  event_id       BigInt
+  user_id        BigInt
+  role_id        BigInt
+  status         String     @default("ACTIVE") @db.VarChar(30)
+  assigned_at    DateTime   @default(now()) @db.Timestamptz(6)
+  removed_at     DateTime?  @db.Timestamptz(6)
+  created_at     DateTime   @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime   @default(now()) @db.Timestamptz(6)
+  evt_events     evt_events @relation(fields: [event_id], references: [event_id], onUpdate: NoAction)
+  core_roles     core_roles @relation(fields: [role_id], references: [role_id], onUpdate: NoAction)
+  core_users     core_users @relation(fields: [user_id], references: [user_id], onUpdate: NoAction)
+
+  @@unique([event_id, user_id, role_id], map: "uk_evt_event_staff")
+  @@index([user_id], map: "idx_evt_event_staff_user")
+}
+
+model evt_events {
+  event_id                BigInt                    @id @default(autoincrement())
+  name                    String                    @db.VarChar(255)
+  description             String?
+  event_type              String?                   @db.VarChar(100)
+  venue                   String?                   @db.VarChar(255)
+  start_at                DateTime?                 @db.Timestamptz(6)
+  end_at                  DateTime?                 @db.Timestamptz(6)
+  registration_open_at    DateTime?                 @db.Timestamptz(6)
+  registration_close_at   DateTime?                 @db.Timestamptz(6)
+  status                  String                    @default("DRAFT") @db.VarChar(30)
+  organizer_reference     String?                   @db.VarChar(255)
+  configuration           Json?
+  created_at              DateTime                  @default(now()) @db.Timestamptz(6)
+  updated_at              DateTime                  @default(now()) @db.Timestamptz(6)
+  evt_event_segments      evt_event_segments[]
+  evt_event_services      evt_event_services[]
+  evt_event_sessions      evt_event_sessions[]
+  evt_event_staff         evt_event_staff[]
+  evt_notification_events evt_notification_events[]
+  evt_registration_fields evt_registration_fields[]
+  evt_registrations       evt_registrations[]
+
+  @@index([start_at, end_at], map: "idx_evt_events_schedule")
+  @@index([status], map: "idx_evt_events_status")
+}
+
+model evt_notification_events {
+  notification_event_id BigInt                @id @default(autoincrement())
+  registration_id       BigInt?
+  event_id              BigInt
+  message_id            BigInt?
+  notification_type     String                @db.VarChar(60)
+  triggered_at          DateTime              @default(now()) @db.Timestamptz(6)
+  status                String                @default("PENDING") @db.VarChar(30)
+  reference             String?               @db.VarChar(255)
+  created_at            DateTime              @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime              @default(now()) @db.Timestamptz(6)
+  evt_events            evt_events            @relation(fields: [event_id], references: [event_id], onUpdate: NoAction)
+  infra_email_messages  infra_email_messages? @relation(fields: [message_id], references: [message_id], onUpdate: NoAction)
+  evt_registrations     evt_registrations?    @relation(fields: [registration_id], references: [registration_id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([event_id, notification_type], map: "idx_evt_notification_events_event_type")
+  @@index([registration_id], map: "idx_evt_notification_events_registration")
+}
+
+model evt_participants {
+  participant_id         BigInt              @id @default(autoincrement())
+  user_id                BigInt?
+  participant_identifier String              @unique(map: "uk_evt_participants_identifier") @db.VarChar(100)
+  display_name_snapshot  String              @db.VarChar(200)
+  email_snapshot         String?             @db.VarChar(255)
+  phone_snapshot         String?             @db.VarChar(50)
+  created_at             DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at             DateTime            @default(now()) @db.Timestamptz(6)
+  core_users             core_users?         @relation(fields: [user_id], references: [user_id], onUpdate: NoAction)
+  evt_registrations      evt_registrations[]
+
+  @@index([user_id], map: "idx_evt_participants_user")
+}
+
+model evt_qr_codes {
+  qr_code_id        BigInt              @id @default(autoincrement())
+  registration_id   BigInt              @unique(map: "uk_evt_qr_codes_registration")
+  token             String              @unique(map: "uk_evt_qr_codes_token") @db.VarChar(255)
+  token_hash        String?             @unique(map: "uk_evt_qr_codes_token_hash") @db.VarChar(255)
+  status            String              @default("ACTIVE") @db.VarChar(30)
+  issued_at         DateTime            @default(now()) @db.Timestamptz(6)
+  expires_at        DateTime?           @db.Timestamptz(6)
+  revoked_at        DateTime?           @db.Timestamptz(6)
+  created_at        DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime            @default(now()) @db.Timestamptz(6)
+  evt_registrations evt_registrations   @relation(fields: [registration_id], references: [registration_id], onUpdate: NoAction)
+  evt_service_usage evt_service_usage[]
+}
+
+model evt_registration_answers {
+  answer_id               BigInt                  @id @default(autoincrement())
+  registration_id         BigInt
+  field_id                BigInt
+  value_text              String?
+  value_number            Decimal?                @db.Decimal(18, 4)
+  value_date              DateTime?               @db.Date
+  value_json              Json?
+  file_id                 BigInt?
+  field_key_snapshot      String                  @db.VarChar(120)
+  field_label_snapshot    String                  @db.VarChar(255)
+  field_type_snapshot     String                  @db.VarChar(50)
+  created_at              DateTime                @default(now()) @db.Timestamptz(6)
+  updated_at              DateTime                @default(now()) @db.Timestamptz(6)
+  evt_registration_fields evt_registration_fields @relation(fields: [field_id], references: [field_id], onUpdate: NoAction)
+  infra_files             infra_files?            @relation(fields: [file_id], references: [file_id], onUpdate: NoAction)
+  evt_registrations       evt_registrations       @relation(fields: [registration_id], references: [registration_id], onUpdate: NoAction)
+
+  @@unique([registration_id, field_id], map: "uk_evt_registration_answers")
+  @@index([field_id], map: "idx_evt_registration_answers_field")
+}
+
+model evt_registration_field_options {
+  option_id               BigInt                  @id @default(autoincrement())
+  field_id                BigInt
+  option_value            String                  @db.VarChar(255)
+  option_label            String                  @db.VarChar(255)
+  sort_order              Int                     @default(0)
+  active                  Boolean                 @default(true)
+  created_at              DateTime                @default(now()) @db.Timestamptz(6)
+  updated_at              DateTime                @default(now()) @db.Timestamptz(6)
+  evt_registration_fields evt_registration_fields @relation(fields: [field_id], references: [field_id], onUpdate: NoAction)
+
+  @@unique([field_id, option_value], map: "uk_evt_registration_field_options_value")
+  @@index([field_id, sort_order], map: "idx_evt_registration_field_options_sort")
+}
+
+model evt_registration_fields {
+  field_id                       BigInt                           @id @default(autoincrement())
+  event_id                       BigInt
+  field_key                      String                           @db.VarChar(120)
+  label                          String                           @db.VarChar(255)
+  field_type                     String                           @db.VarChar(50)
+  required                       Boolean                          @default(false)
+  validation_rule                Json?
+  sort_order                     Int                              @default(0)
+  visibility                     String                           @default("VISIBLE") @db.VarChar(30)
+  status                         String                           @default("ACTIVE") @db.VarChar(30)
+  created_at                     DateTime                         @default(now()) @db.Timestamptz(6)
+  updated_at                     DateTime                         @default(now()) @db.Timestamptz(6)
+  evt_registration_answers       evt_registration_answers[]
+  evt_registration_field_options evt_registration_field_options[]
+  evt_events                     evt_events                       @relation(fields: [event_id], references: [event_id], onUpdate: NoAction)
+
+  @@unique([event_id, field_key], map: "uk_evt_registration_fields_key")
+  @@index([event_id, sort_order], map: "idx_evt_registration_fields_event_sort")
+}
+
+model evt_registration_segments {
+  registration_segment_id     BigInt                        @id @default(autoincrement())
+  registration_id             BigInt
+  segment_id                  BigInt
+  participation_status        String                        @default("REGISTERED") @db.VarChar(30)
+  eligible_for_result         Boolean                       @default(true)
+  joined_at                   DateTime?                     @db.Timestamptz(6)
+  completed_at                DateTime?                     @db.Timestamptz(6)
+  created_at                  DateTime                      @default(now()) @db.Timestamptz(6)
+  updated_at                  DateTime                      @default(now()) @db.Timestamptz(6)
+  evt_certificate_eligibility evt_certificate_eligibility[]
+  evt_registrations           evt_registrations             @relation(fields: [registration_id], references: [registration_id], onUpdate: NoAction)
+  evt_event_segments          evt_event_segments            @relation(fields: [segment_id], references: [segment_id], onUpdate: NoAction)
+  evt_results                 evt_results?
+
+  @@unique([registration_id, segment_id], map: "uk_evt_registration_segments")
+  @@index([segment_id], map: "idx_evt_registration_segments_segment")
+}
+
+model evt_registrations {
+  registration_id             BigInt                        @id @default(autoincrement())
+  participant_id              BigInt
+  event_id                    BigInt
+  registration_number         String                        @unique(map: "uk_evt_registrations_number") @db.VarChar(100)
+  status                      String                        @default("PENDING") @db.VarChar(30)
+  registered_at               DateTime                      @default(now()) @db.Timestamptz(6)
+  approved_at                 DateTime?                     @db.Timestamptz(6)
+  rejected_at                 DateTime?                     @db.Timestamptz(6)
+  completed_at                DateTime?                     @db.Timestamptz(6)
+  cancelled_at                DateTime?                     @db.Timestamptz(6)
+  created_at                  DateTime                      @default(now()) @db.Timestamptz(6)
+  updated_at                  DateTime                      @default(now()) @db.Timestamptz(6)
+  evt_attendance              evt_attendance[]
+  evt_certificate_eligibility evt_certificate_eligibility[]
+  evt_notification_events     evt_notification_events[]
+  evt_qr_codes                evt_qr_codes?
+  evt_registration_answers    evt_registration_answers[]
+  evt_registration_segments   evt_registration_segments[]
+  evt_events                  evt_events                    @relation(fields: [event_id], references: [event_id], onUpdate: NoAction)
+  evt_participants            evt_participants              @relation(fields: [participant_id], references: [participant_id], onUpdate: NoAction)
+  evt_service_usage           evt_service_usage[]
+
+  @@unique([participant_id, event_id], map: "uk_evt_registrations_participant_event")
+  @@index([event_id, status], map: "idx_evt_registrations_event_status")
+  @@index([participant_id], map: "idx_evt_registrations_participant")
+}
+
+model evt_result_revisions {
+  result_revision_id BigInt      @id @default(autoincrement())
+  result_id          BigInt
+  changed_by_user_id BigInt?
+  previous_result    Json?
+  new_result         Json
+  reason             String?     @db.VarChar(500)
+  created_at         DateTime    @default(now()) @db.Timestamptz(6)
+  core_users         core_users? @relation(fields: [changed_by_user_id], references: [user_id], onUpdate: NoAction)
+  evt_results        evt_results @relation(fields: [result_id], references: [result_id], onUpdate: NoAction)
+
+  @@index([result_id], map: "idx_evt_result_revisions_result")
+}
+
+model evt_results {
+  result_id                 BigInt                    @id @default(autoincrement())
+  registration_segment_id   BigInt                    @unique(map: "uk_evt_results_registration_segment")
+  score                     Decimal?                  @db.Decimal(18, 4)
+  marks                     Decimal?                  @db.Decimal(18, 4)
+  time_value                Decimal?                  @db.Decimal(18, 4)
+  textual_result            String?                   @db.VarChar(500)
+  position_rank             Int?
+  result_status             String                    @default("DRAFT") @db.VarChar(30)
+  published_at              DateTime?                 @db.Timestamptz(6)
+  finalized_at              DateTime?                 @db.Timestamptz(6)
+  created_at                DateTime                  @default(now()) @db.Timestamptz(6)
+  updated_at                DateTime                  @default(now()) @db.Timestamptz(6)
+  evt_result_revisions      evt_result_revisions[]
+  evt_registration_segments evt_registration_segments @relation(fields: [registration_segment_id], references: [registration_segment_id], onUpdate: NoAction)
+
+  @@index([position_rank], map: "idx_evt_results_position")
+  @@index([result_status], map: "idx_evt_results_status")
+}
+
+model evt_service_types {
+  service_type_id    BigInt               @id @default(autoincrement())
+  name               String               @unique(map: "uk_evt_service_types_name") @db.VarChar(100)
+  description        String?              @db.VarChar(500)
+  default_multi_use  Boolean              @default(false)
+  status             String               @default("ACTIVE") @db.VarChar(30)
+  created_at         DateTime             @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime             @default(now()) @db.Timestamptz(6)
+  evt_event_services evt_event_services[]
+}
+
+model evt_service_usage {
+  service_usage_id   BigInt             @id @default(autoincrement())
+  event_service_id   BigInt
+  registration_id    BigInt
+  qr_code_id         BigInt
+  operator_user_id   BigInt?
+  usage_sequence     Int                @default(1)
+  used_at            DateTime           @default(now()) @db.Timestamptz(6)
+  status             String             @default("SUCCESS") @db.VarChar(30)
+  result             String?            @db.VarChar(100)
+  notes              String?            @db.VarChar(500)
+  created_at         DateTime           @default(now()) @db.Timestamptz(6)
+  evt_event_services evt_event_services @relation(fields: [event_service_id], references: [event_service_id], onUpdate: NoAction)
+  core_users         core_users?        @relation(fields: [operator_user_id], references: [user_id], onUpdate: NoAction)
+  evt_qr_codes       evt_qr_codes       @relation(fields: [qr_code_id], references: [qr_code_id], onUpdate: NoAction)
+  evt_registrations  evt_registrations  @relation(fields: [registration_id], references: [registration_id], onUpdate: NoAction)
+
+  @@unique([event_service_id, registration_id, usage_sequence], map: "uk_evt_service_usage_sequence")
+  @@index([registration_id], map: "idx_evt_service_usage_registration")
+  @@index([used_at], map: "idx_evt_service_usage_used_at")
+}
+
+model infra_audit_logs {
+  audit_log_id  BigInt      @id @default(autoincrement())
+  actor_user_id BigInt?
+  module_name   String      @db.VarChar(30)
+  entity_type   String      @db.VarChar(100)
+  entity_id     BigInt?
+  action        String      @db.VarChar(100)
+  old_values    Json?
+  new_values    Json?
+  ip_address    String?     @db.VarChar(64)
+  user_agent    String?     @db.VarChar(500)
+  created_at    DateTime    @default(now()) @db.Timestamptz(6)
+  core_users    core_users? @relation(fields: [actor_user_id], references: [user_id], onUpdate: NoAction)
+
+  @@index([actor_user_id], map: "idx_infra_audit_logs_actor")
+  @@index([module_name, entity_type, entity_id], map: "idx_infra_audit_logs_entity")
+}
+
+model infra_document_templates {
+  document_template_id      BigInt                      @id @default(autoincrement())
+  template_key              String                      @db.VarChar(120)
+  template_name             String                      @db.VarChar(200)
+  module_scope              String                      @db.VarChar(30)
+  document_type             String                      @db.VarChar(50)
+  template_file_id          BigInt?
+  template_html             String?
+  configuration             Json?
+  version_no                Int                         @default(1)
+  status                    String                      @default("ACTIVE") @db.VarChar(30)
+  created_by_user_id        BigInt?
+  created_at                DateTime                    @default(now()) @db.Timestamptz(6)
+  updated_at                DateTime                    @default(now()) @db.Timestamptz(6)
+  adm_member_certificates   adm_member_certificates[]
+  evt_certificates          evt_certificates[]
+  core_users                core_users?                 @relation(fields: [created_by_user_id], references: [user_id], onUpdate: NoAction)
+  infra_files               infra_files?                @relation(fields: [template_file_id], references: [file_id], onUpdate: NoAction)
+  infra_generated_documents infra_generated_documents[]
+
+  @@unique([template_key, version_no], map: "uk_infra_document_templates_key_version")
+}
+
+model infra_email_delivery_attempts {
+  delivery_attempt_id  BigInt               @id @default(autoincrement())
+  message_id           BigInt
+  attempt_no           Int
+  provider             String?              @db.VarChar(100)
+  provider_message_id  String?              @db.VarChar(255)
+  status               String               @db.VarChar(30)
+  error_message        String?
+  attempted_at         DateTime             @default(now()) @db.Timestamptz(6)
+  infra_email_messages infra_email_messages @relation(fields: [message_id], references: [message_id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([message_id, attempt_no], map: "uk_infra_email_delivery_attempt")
+}
+
+model infra_email_messages {
+  message_id                    BigInt                          @id @default(autoincrement())
+  template_id                   BigInt?
+  recipient_user_id             BigInt?
+  to_email                      String                          @db.VarChar(255)
+  cc_json                       Json?
+  bcc_json                      Json?
+  subject                       String                          @db.VarChar(500)
+  body_html                     String?
+  body_text                     String?
+  source_module                 String                          @db.VarChar(30)
+  source_entity_type            String?                         @db.VarChar(100)
+  source_entity_id              BigInt?
+  status                        String                          @default("QUEUED") @db.VarChar(30)
+  queued_at                     DateTime?                       @db.Timestamptz(6)
+  sent_at                       DateTime?                       @db.Timestamptz(6)
+  failed_at                     DateTime?                       @db.Timestamptz(6)
+  last_error                    String?
+  created_at                    DateTime                        @default(now()) @db.Timestamptz(6)
+  updated_at                    DateTime                        @default(now()) @db.Timestamptz(6)
+  adm_email_campaign_recipients adm_email_campaign_recipients[]
+  evt_notification_events       evt_notification_events[]
+  infra_email_delivery_attempts infra_email_delivery_attempts[]
+  core_users                    core_users?                     @relation(fields: [recipient_user_id], references: [user_id], onUpdate: NoAction)
+  infra_email_templates         infra_email_templates?          @relation(fields: [template_id], references: [template_id], onUpdate: NoAction)
+
+  @@index([recipient_user_id], map: "idx_infra_email_messages_recipient")
+  @@index([source_module, source_entity_type, source_entity_id], map: "idx_infra_email_messages_source")
+  @@index([status], map: "idx_infra_email_messages_status")
+}
+
+model infra_email_templates {
+  template_id          BigInt                 @id @default(autoincrement())
+  template_key         String                 @db.VarChar(120)
+  name                 String                 @db.VarChar(200)
+  module_scope         String                 @db.VarChar(30)
+  subject_template     String                 @db.VarChar(500)
+  body_html            String?
+  body_text            String?
+  variables_schema     Json?
+  version_no           Int                    @default(1)
+  status               String                 @default("ACTIVE") @db.VarChar(30)
+  created_by_user_id   BigInt?
+  created_at           DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime               @default(now()) @db.Timestamptz(6)
+  adm_email_campaigns  adm_email_campaigns[]
+  infra_email_messages infra_email_messages[]
+  core_users           core_users?            @relation(fields: [created_by_user_id], references: [user_id], onUpdate: NoAction)
+
+  @@unique([template_key, version_no], map: "uk_infra_email_templates_key_version")
+}
+
+model infra_files {
+  file_id                   BigInt                      @id @default(autoincrement())
+  uploaded_by_user_id       BigInt?
+  original_name             String                      @db.VarChar(255)
+  stored_name               String?                     @db.VarChar(255)
+  storage_provider          String                      @default("LOCAL") @db.VarChar(50)
+  storage_key               String                      @unique(map: "uk_infra_files_storage_key") @db.VarChar(500)
+  public_url                String?                     @db.VarChar(1000)
+  mime_type                 String?                     @db.VarChar(150)
+  file_size_bytes           BigInt?
+  checksum_sha256           String?                     @db.VarChar(64)
+  status                    String                      @default("ACTIVE") @db.VarChar(30)
+  metadata                  Json?
+  created_at                DateTime                    @default(now()) @db.Timestamptz(6)
+  updated_at                DateTime                    @default(now()) @db.Timestamptz(6)
+  adm_form_answers          adm_form_answers[]
+  adm_task_submission_files adm_task_submission_files[]
+  core_user_profiles        core_user_profiles[]
+  evt_registration_answers  evt_registration_answers[]
+  infra_document_templates  infra_document_templates[]
+  core_users                core_users?                 @relation(fields: [uploaded_by_user_id], references: [user_id], onUpdate: NoAction)
+  infra_generated_documents infra_generated_documents[]
+
+  @@index([uploaded_by_user_id], map: "idx_infra_files_uploader")
+}
+
+model infra_generated_documents {
+  generated_document_id    BigInt                    @id @default(autoincrement())
+  document_template_id     BigInt?
+  file_id                  BigInt
+  generated_by_user_id     BigInt?
+  source_module            String                    @db.VarChar(30)
+  source_entity_type       String                    @db.VarChar(100)
+  source_entity_id         BigInt
+  document_type            String                    @db.VarChar(50)
+  status                   String                    @default("GENERATED") @db.VarChar(30)
+  metadata                 Json?
+  generated_at             DateTime                  @default(now()) @db.Timestamptz(6)
+  created_at               DateTime                  @default(now()) @db.Timestamptz(6)
+  adm_member_certificates  adm_member_certificates?
+  evt_certificates         evt_certificates?
+  infra_document_templates infra_document_templates? @relation(fields: [document_template_id], references: [document_template_id], onUpdate: NoAction)
+  infra_files              infra_files               @relation(fields: [file_id], references: [file_id], onUpdate: NoAction)
+  core_users               core_users?               @relation(fields: [generated_by_user_id], references: [user_id], onUpdate: NoAction)
+
+  @@index([source_module, source_entity_type, source_entity_id], map: "idx_infra_generated_documents_source")
+}

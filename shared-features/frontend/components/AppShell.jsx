@@ -3,7 +3,6 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { CalendarCog, LayoutDashboard, LogOut, Menu, ShieldCheck, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { useMediaQuery } from '../hooks/useMediaQuery.js'
-import Badge from './Badge.jsx'
 import Logo from './Logo.jsx'
 
 const NAV_ITEMS = [
@@ -152,12 +151,6 @@ function AppShell({ children }) {
             <span className="truncate font-display text-[1.0625rem] font-semibold text-ink">
               {activeItem?.label || 'Workspace'}
             </span>
-          </div>
-
-          <div className="ml-auto flex items-center gap-3">
-            <Badge variant="success" dot pulse>
-              Online
-            </Badge>
           </div>
         </header>
 
