@@ -1,0 +1,283 @@
+// Prisma Schema for AUSTRC Management System (Administration Task & Core Models)
+// Maps directly to the approved Neon PostgreSQL tables in database/schema/current_schema.sql.
+// Do NOT run `prisma migrate` or `prisma db push` without following database/DATABASE_RULES.md.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model core_users {
+  user_id           BigInt    @id @default(autoincrement())
+  email             String    @unique(map: "uk_core_users_email") @db.VarChar(255)
+  password_hash     String?   @db.VarChar(255)
+  auth_provider     String    @default("LOCAL") @db.VarChar(50)
+  status            String    @default("ACTIVE") @db.VarChar(30)
+  email_verified_at DateTime? @db.Timestamptz()
+  last_login_at     DateTime? @db.Timestamptz()
+  created_at        DateTime  @default(now()) @db.Timestamptz()
+  updated_at        DateTime  @default(now()) @db.Timestamptz()
+
+  profile                 core_user_profiles?
+  member                  core_members?
+  uploaded_files          infra_files[]
+  assigned_task_assignees adm_task_assignees[]
+  task_status_changes     adm_task_status_history[]
+  task_submission_reviews adm_task_submission_reviews[]
+  task_comments           adm_task_comments[]
+}
+
+model infra_files {
+  file_id             BigInt   @id @default(autoincrement())
+  uploaded_by_user_id BigInt?
+  original_name       String   @db.VarChar(255)
+  stored_name         String?  @db.VarChar(255)
+  storage_provider    String   @default("LOCAL") @db.VarChar(50)
+  storage_key         String   @unique(map: "uk_infra_files_storage_key") @db.VarChar(500)
+  public_url          String?  @db.VarChar(1000)
+  mime_type           String?  @db.VarChar(150)
+  file_size_bytes     BigInt?
+  checksum_sha256     String?  @db.VarChar(64)
+  status              String   @default("ACTIVE") @db.VarChar(30)
+  metadata            Json?    @db.JsonB
+  created_at          DateTime @default(now()) @db.Timestamptz()
+  updated_at          DateTime @default(now()) @db.Timestamptz()
+
+  uploaded_by           core_users?                 @relation(fields: [uploaded_by_user_id], references: [user_id], onDelete: SetNull)
+  user_profiles         core_user_profiles[]
+  task_submission_files adm_task_submission_files[]
+
+  @@index([uploaded_by_user_id], map: "idx_infra_files_uploader")
+}
+
+model core_user_profiles {
+  user_profile_id BigInt    @id @default(autoincrement())
+  user_id         BigInt    @unique(map: "uk_core_user_profiles_user")
+  full_name       String    @db.VarChar(200)
+  phone           String?   @db.VarChar(50)
+  gender          String?   @db.VarChar(30)
+  date_of_birth   DateTime? @db.Date
+  photo_file_id   BigInt?
+  address_text    String?   @db.VarChar(500)
+  created_at      DateTime  @default(now()) @db.Timestamptz()
+  updated_at      DateTime  @default(now()) @db.Timestamptz()
+
+  user       core_users   @relation(fields: [user_id], references: [user_id], onDelete: Cascade)
+  photo_file infra_files? @relation(fields: [photo_file_id], references: [file_id], onDelete: SetNull)
+}
+
+model core_members {
+  member_id     BigInt    @id @default(autoincrement())
+  user_id       BigInt?   @unique(map: "uk_core_members_user")
+  member_code   String    @unique(map: "uk_core_members_member_code") @db.VarChar(100)
+  member_name   String    @db.VarChar(200)
+  primary_email String?   @db.VarChar(255)
+  joined_at     DateTime? @db.Date
+  left_at       DateTime? @db.Date
+  status        String    @default("ACTIVE") @db.VarChar(30)
+  created_at    DateTime  @default(now()) @db.Timestamptz()
+  updated_at    DateTime  @default(now()) @db.Timestamptz()
+
+  user              core_users?             @relation(fields: [user_id], references: [user_id], onDelete: SetNull)
+  panel_memberships adm_panel_memberships[]
+
+  @@index([status], map: "idx_core_members_status")
+}
+
+model adm_panel_terms {
+  panel_term_id BigInt   @id @default(autoincrement())
+  panel_title   String   @unique(map: "uk_adm_panel_terms_title") @db.VarChar(200)
+  start_date    DateTime @db.Date
+  end_date      DateTime @db.Date
+  status        String   @default("PLANNED") @db.VarChar(30)
+  notes         String?  @db.Text
+  created_at    DateTime @default(now()) @db.Timestamptz()
+  updated_at    DateTime @default(now()) @db.Timestamptz()
+
+  panel_memberships adm_panel_memberships[]
+  tasks             adm_tasks[]
+}
+
+model adm_positions {
+  position_id      BigInt   @id @default(autoincrement())
+  position_key     String   @unique(map: "uk_adm_positions_key") @db.VarChar(100)
+  position_name    String   @unique(map: "uk_adm_positions_name") @db.VarChar(150)
+  hierarchy_level  Int      @default(0)
+  sort_order       Int      @default(0)
+  can_assign_tasks Boolean  @default(false)
+  status           String   @default("ACTIVE") @db.VarChar(30)
+  created_at       DateTime @default(now()) @db.Timestamptz()
+  updated_at       DateTime @default(now()) @db.Timestamptz()
+
+  panel_memberships adm_panel_memberships[]
+}
+
+model adm_teams {
+  team_id     BigInt   @id @default(autoincrement())
+  team_key    String   @unique(map: "uk_adm_teams_key") @db.VarChar(100)
+  team_name   String   @unique(map: "uk_adm_teams_name") @db.VarChar(150)
+  description String?  @db.VarChar(500)
+  status      String   @default("ACTIVE") @db.VarChar(30)
+  created_at  DateTime @default(now()) @db.Timestamptz()
+  updated_at  DateTime @default(now()) @db.Timestamptz()
+
+  panel_memberships adm_panel_memberships[]
+  tasks             adm_tasks[]
+}
+
+model adm_panel_memberships {
+  panel_membership_id BigInt    @id @default(autoincrement())
+  panel_term_id       BigInt
+  member_id           BigInt
+  position_id         BigInt
+  team_id             BigInt?
+  appointed_at        DateTime  @db.Date
+  ended_at            DateTime? @db.Date
+  status              String    @default("ACTIVE") @db.VarChar(30)
+  notes               String?   @db.VarChar(500)
+  created_at          DateTime  @default(now()) @db.Timestamptz()
+  updated_at          DateTime  @default(now()) @db.Timestamptz()
+
+  panel_term       adm_panel_terms      @relation(fields: [panel_term_id], references: [panel_term_id], onDelete: Restrict)
+  member           core_members         @relation(fields: [member_id], references: [member_id], onDelete: Restrict)
+  position         adm_positions        @relation(fields: [position_id], references: [position_id], onDelete: Restrict)
+  team             adm_teams?           @relation(fields: [team_id], references: [team_id], onDelete: Restrict)
+  assigned_tasks   adm_tasks[]
+  task_assignments adm_task_assignees[]
+
+  @@unique([panel_term_id, member_id, position_id, team_id, appointed_at], map: "uk_adm_panel_memberships_history")
+  @@index([member_id], map: "idx_adm_panel_memberships_member")
+  @@index([panel_term_id, team_id], map: "idx_adm_panel_memberships_term_team")
+  @@index([position_id], map: "idx_adm_panel_memberships_position")
+}
+
+model adm_tasks {
+  task_id                BigInt    @id @default(autoincrement())
+  panel_term_id          BigInt
+  team_id                BigInt
+  assigner_membership_id BigInt
+  task_title             String    @db.VarChar(255)
+  task_description       String?   @db.Text
+  priority               String    @default("MEDIUM") @db.VarChar(30)
+  status                 String    @default("TODO") @db.VarChar(30)
+  due_at                 DateTime? @db.Timestamptz()
+  blocked_reason         String?   @db.VarChar(500)
+  completed_at           DateTime? @db.Timestamptz()
+  created_at             DateTime  @default(now()) @db.Timestamptz()
+  updated_at             DateTime  @default(now()) @db.Timestamptz()
+
+  panel_term          adm_panel_terms           @relation(fields: [panel_term_id], references: [panel_term_id], onDelete: Restrict)
+  team                adm_teams                 @relation(fields: [team_id], references: [team_id], onDelete: Restrict)
+  assigner_membership adm_panel_memberships     @relation(fields: [assigner_membership_id], references: [panel_membership_id], onDelete: Restrict)
+  assignees           adm_task_assignees[]
+  status_history      adm_task_status_history[]
+  comments            adm_task_comments[]
+
+  @@index([team_id, status], map: "idx_adm_tasks_team_status")
+  @@index([due_at], map: "idx_adm_tasks_due_at")
+  @@index([assigner_membership_id], map: "idx_adm_tasks_assigner")
+}
+
+model adm_task_assignees {
+  task_assignee_id    BigInt    @id @default(autoincrement())
+  task_id             BigInt
+  panel_membership_id BigInt
+  assigned_by_user_id BigInt?
+  assigned_at         DateTime  @default(now()) @db.Timestamptz()
+  status              String    @default("ASSIGNED") @db.VarChar(30)
+  completed_at        DateTime? @db.Timestamptz()
+  created_at          DateTime  @default(now()) @db.Timestamptz()
+  updated_at          DateTime  @default(now()) @db.Timestamptz()
+
+  task             adm_tasks              @relation(fields: [task_id], references: [task_id], onDelete: Restrict)
+  panel_membership adm_panel_memberships  @relation(fields: [panel_membership_id], references: [panel_membership_id], onDelete: Restrict)
+  assigned_by_user core_users?            @relation(fields: [assigned_by_user_id], references: [user_id], onDelete: SetNull)
+  submissions      adm_task_submissions[]
+
+  @@unique([task_id, panel_membership_id], map: "uk_adm_task_assignees")
+  @@index([panel_membership_id], map: "idx_adm_task_assignees_membership")
+}
+
+model adm_task_status_history {
+  task_status_history_id BigInt   @id @default(autoincrement())
+  task_id                BigInt
+  from_status            String?  @db.VarChar(30)
+  to_status              String   @db.VarChar(30)
+  changed_by_user_id     BigInt?
+  reason                 String?  @db.VarChar(500)
+  created_at             DateTime @default(now()) @db.Timestamptz()
+
+  task            adm_tasks   @relation(fields: [task_id], references: [task_id], onDelete: Restrict)
+  changed_by_user core_users? @relation(fields: [changed_by_user_id], references: [user_id], onDelete: SetNull)
+
+  @@index([task_id], map: "idx_adm_task_status_history_task")
+}
+
+model adm_task_submissions {
+  task_submission_id BigInt   @id @default(autoincrement())
+  task_assignee_id   BigInt
+  version_no         Int
+  submission_text    String?  @db.Text
+  submission_link    String?  @db.VarChar(1000)
+  status             String   @default("SUBMITTED") @db.VarChar(30)
+  submitted_at       DateTime @default(now()) @db.Timestamptz()
+  created_at         DateTime @default(now()) @db.Timestamptz()
+  updated_at         DateTime @default(now()) @db.Timestamptz()
+
+  task_assignee adm_task_assignees            @relation(fields: [task_assignee_id], references: [task_assignee_id], onDelete: Restrict)
+  files         adm_task_submission_files[]
+  reviews       adm_task_submission_reviews[]
+
+  @@unique([task_assignee_id, version_no], map: "uk_adm_task_submissions_version")
+  @@index([status], map: "idx_adm_task_submissions_status")
+}
+
+model adm_task_submission_files {
+  task_submission_file_id BigInt   @id @default(autoincrement())
+  task_submission_id      BigInt
+  file_id                 BigInt
+  created_at              DateTime @default(now()) @db.Timestamptz()
+
+  task_submission adm_task_submissions @relation(fields: [task_submission_id], references: [task_submission_id], onDelete: Restrict)
+  file            infra_files          @relation(fields: [file_id], references: [file_id], onDelete: Restrict)
+
+  @@unique([task_submission_id, file_id], map: "uk_adm_task_submission_files")
+}
+
+model adm_task_submission_reviews {
+  task_submission_review_id BigInt   @id @default(autoincrement())
+  task_submission_id        BigInt
+  reviewer_user_id          BigInt
+  review_status             String   @db.VarChar(30)
+  remarks                   String?  @db.Text
+  reviewed_at               DateTime @default(now()) @db.Timestamptz()
+  created_at                DateTime @default(now()) @db.Timestamptz()
+
+  task_submission adm_task_submissions @relation(fields: [task_submission_id], references: [task_submission_id], onDelete: Restrict)
+  reviewer_user   core_users           @relation(fields: [reviewer_user_id], references: [user_id], onDelete: Restrict)
+
+  @@index([task_submission_id], map: "idx_adm_task_submission_reviews_submission")
+}
+
+model adm_task_comments {
+  task_comment_id   BigInt   @id @default(autoincrement())
+  task_id           BigInt
+  author_user_id    BigInt
+  parent_comment_id BigInt?
+  comment_type      String   @default("COMMENT") @db.VarChar(30)
+  body              String   @db.Text
+  created_at        DateTime @default(now()) @db.Timestamptz()
+  updated_at        DateTime @default(now()) @db.Timestamptz()
+
+  task           adm_tasks           @relation(fields: [task_id], references: [task_id], onDelete: Restrict)
+  author_user    core_users          @relation(fields: [author_user_id], references: [user_id], onDelete: Restrict)
+  parent_comment adm_task_comments?  @relation("TaskCommentReplies", fields: [parent_comment_id], references: [task_comment_id], onDelete: SetNull)
+  replies        adm_task_comments[] @relation("TaskCommentReplies")
+
+  @@index([task_id], map: "idx_adm_task_comments_task")
+  @@index([author_user_id], map: "idx_adm_task_comments_author")
+}

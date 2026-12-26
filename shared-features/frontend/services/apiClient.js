@@ -1,4 +1,4 @@
-const baseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api'
+const baseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5001/api'
 
 async function request(path, options = {}) {
   const response = await fetch(`${baseUrl}${path}`, {
@@ -8,8 +8,19 @@ async function request(path, options = {}) {
   })
 
   if (!response.ok) {
-    const message = await response.text()
-    throw new Error(message || `Request failed with status ${response.status}`)
+    const rawText = await response.text()
+    let parsed = null
+    try {
+      parsed = JSON.parse(rawText)
+    } catch {
+      // Non-JSON response
+    }
+    const message = parsed?.error?.message || parsed?.message || rawText || `Request failed with status ${response.status}`
+    const error = new Error(message)
+    error.status = response.status
+    error.code = parsed?.error?.code
+    error.details = parsed?.error?.details
+    throw error
   }
 
   const contentType = response.headers.get('content-type')

@@ -9,9 +9,16 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "server": "node server/server.js",
-    "server:dev": "nodemon server/server.js"
+    "server:dev": "nodemon server/server.js",
+    "prisma:generate": "prisma generate",
+    "postinstall": "prisma generate",
+    "test:admin-tasks": "node --env-file=.env.test --import ./administration/backend/tests/setup/guard.js --test \"administration/backend/tests/unit/**/*.test.js\" \"administration/backend/tests/integration/**/*.test.js\" \"administration/backend/tests/e2e/**/*.test.js\"",
+    "seed:admin-tasks": "node --env-file=.env.test ./administration/backend/tests/harness/seed.js",
+    "seed:admin-tasks:reset": "node --env-file=.env.test ./administration/backend/tests/harness/reset.js",
+    "dev:admin-tasks": "node --env-file=.env.test ./administration/backend/tests/harness/devServer.js"
   },
   "dependencies": {
+    "@prisma/client": "^6.19.3",
     "@tailwindcss/vite": "^4.3.3",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
@@ -33,6 +40,7 @@
     "eslint-plugin-react-refresh": "^0.5.4",
     "globals": "^17.11.0",
     "nodemon": "^3.1.7",
+    "prisma": "^6.19.3",
     "vite": "^8.2.2"
   }
 }
