@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { AlertCircle, Info } from 'lucide-react'
 import Button from '../../../shared-features/frontend/components/Button.jsx'
 import Modal from '../../../shared-features/frontend/components/Modal.jsx'
 import AssigneeSelector from './AssigneeSelector.jsx'
@@ -10,7 +11,13 @@ const PRIORITIES = [
   { value: 'CRITICAL', label: 'Critical' },
 ]
 
-function getInitialFormData(initialData, teams, panelTerms) {
+function getInitialFormData(initialData, teams, panelTerms, activePanelTermId) {
+  const activeTerm =
+    panelTerms.find((t) => Number(t.panel_term_id) === Number(activePanelTermId)) ||
+    panelTerms.find((t) => t.status === 'ACTIVE' && (t.active_membership_count || 0) > 0) ||
+    panelTerms.find((t) => t.status === 'ACTIVE') ||
+    panelTerms[0]
+
   if (initialData) {
     let formattedDue = ''
     if (initialData.due_at) {
@@ -28,7 +35,7 @@ function getInitialFormData(initialData, teams, panelTerms) {
       team_id: String(initialData.team_id || ''),
       priority: initialData.priority || 'MEDIUM',
       due_at: formattedDue,
-      panel_term_id: String(initialData.panel_term_id || '1'),
+      panel_term_id: String(initialData.panel_term_id || activeTerm?.panel_term_id || ''),
       panel_membership_ids: initialData.assignees
         ? initialData.assignees.map((a) => String(a.panel_membership_id))
         : [],
@@ -41,7 +48,7 @@ function getInitialFormData(initialData, teams, panelTerms) {
     team_id: teams[0]?.team_id ? String(teams[0].team_id) : '',
     priority: 'MEDIUM',
     due_at: '',
-    panel_term_id: panelTerms[0]?.panel_term_id ? String(panelTerms[0].panel_term_id) : '1',
+    panel_term_id: activeTerm?.panel_term_id ? String(activeTerm.panel_term_id) : '',
     panel_membership_ids: [],
   }
 }
@@ -50,13 +57,16 @@ function TaskFormContent({
   initialData,
   teams,
   panelTerms,
+  activePanelTermId,
   eligibleMembers,
+  canAssign,
+  eligibilityError,
   onSubmit,
   onClose,
 }) {
   const isEditing = Boolean(initialData?.task_id)
   const [formData, setFormData] = useState(() =>
-    getInitialFormData(initialData, teams, panelTerms)
+    getInitialFormData(initialData, teams, panelTerms, activePanelTermId)
   )
   const [errors, setErrors] = useState({})
   const [rejectionReasons, setRejectionReasons] = useState(null)
@@ -72,6 +82,10 @@ function TaskFormContent({
 
     if (!formData.team_id) {
       errs.team_id = 'Please select a team.'
+    }
+
+    if (!isEditing && !formData.panel_term_id) {
+      errs.panel_term_id = 'No active panel term available.'
     }
 
     setErrors(errs)
@@ -90,9 +104,12 @@ function TaskFormContent({
         task_description: formData.task_description.trim() || null,
         team_id: formData.team_id,
         priority: formData.priority,
-        panel_term_id: formData.panel_term_id,
         due_at: formData.due_at ? new Date(formData.due_at).toISOString() : null,
-        panel_membership_ids: formData.panel_membership_ids,
+      }
+
+      if (!isEditing) {
+        payload.panel_term_id = formData.panel_term_id
+        payload.panel_membership_ids = formData.panel_membership_ids
       }
 
       await onSubmit(payload)
@@ -110,8 +127,9 @@ function TaskFormContent({
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
       {errors.form && (
-        <div className="rounded-sm border border-danger/40 bg-danger/10 p-3 text-xs text-danger">
-          {errors.form}
+        <div className="flex items-start gap-2 rounded-sm border border-danger/40 bg-danger/10 p-3 text-xs text-danger">
+          <AlertCircle size={15} className="mt-0.5 shrink-0" />
+          <span>{errors.form}</span>
         </div>
       )}
 
@@ -224,18 +242,35 @@ function TaskFormContent({
         />
       </div>
 
-      {/* Multi-Assignee Selection */}
+      {/* Multi-Assignee Selection (Create mode only; Edit mode manages assignees in Detail view) */}
       <div className="border-t border-edge-subtle pt-3">
-        <AssigneeSelector
-          selectedIds={formData.panel_membership_ids}
-          onChange={(ids) => {
-            setFormData({ ...formData, panel_membership_ids: ids })
-            if (rejectionReasons) setRejectionReasons(null)
-          }}
-          eligibleMembers={eligibleMembers}
-          teamId={formData.team_id}
-          rejectionReasons={rejectionReasons}
-        />
+        {isEditing ? (
+          <div className="flex items-start gap-2 rounded-sm border border-edge-subtle bg-surface-1 p-3 text-xs text-subtle">
+            <Info size={14} className="mt-0.5 shrink-0 text-brand-400" />
+            <span>
+              To add or remove assigned panel members, use the <strong className="text-ink">Assigned Panel Members</strong> controls in the Task Detail view.
+            </span>
+          </div>
+        ) : !canAssign ? (
+          <div className="flex items-start gap-2 rounded-sm border border-warning/30 bg-warning/10 p-3 text-xs text-warning">
+            <AlertCircle size={14} className="mt-0.5 shrink-0" />
+            <span>{eligibilityError || 'Your active panel role cannot assign tasks in this term.'}</span>
+          </div>
+        ) : (
+          <AssigneeSelector
+            selectedIds={formData.panel_membership_ids}
+            onChange={(ids) => {
+              setFormData({ ...formData, panel_membership_ids: ids })
+              if (rejectionReasons) setRejectionReasons(null)
+            }}
+            eligibleMembers={eligibleMembers}
+            teamId={formData.team_id}
+            rejectionReasons={rejectionReasons}
+          />
+        )}
+        {errors.panel_term_id && (
+          <span className="mt-1 block text-xs text-danger">{errors.panel_term_id}</span>
+        )}
       </div>
 
       {/* Modal Actions */}
@@ -258,7 +293,10 @@ function TaskFormModal({
   initialData = null,
   teams = [],
   panelTerms = [],
+  activePanelTermId = null,
   eligibleMembers = [],
+  canAssign = true,
+  eligibilityError = null,
 }) {
   if (!isOpen) return null
 
@@ -275,7 +313,10 @@ function TaskFormModal({
         initialData={initialData}
         teams={teams}
         panelTerms={panelTerms}
+        activePanelTermId={activePanelTermId}
         eligibleMembers={eligibleMembers}
+        canAssign={canAssign}
+        eligibilityError={eligibilityError}
         onSubmit={onSubmit}
         onClose={onClose}
       />

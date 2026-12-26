@@ -1,11 +1,11 @@
 /**
- * taskService.js — Administration Task Business Logic Service
- * 
+ * taskService.js — Administration Task Business Logic Service (Prisma ORM)
+ *
  * Orchestrates repositories, validations, authorization checks,
  * hierarchy policies, and transaction boundaries.
  */
 
-import pool from '../../../shared-features/backend/database/db.js'
+import prisma from '../../../shared-features/backend/database/prisma.js'
 import { withTransaction } from '../utils/withTransaction.js'
 import { AppError, mapPgError } from '../utils/pgErrors.js'
 import { ERROR_CODES } from '../constants/taskConstants.js'
@@ -17,7 +17,6 @@ import {
   resolveActingMembership,
   assertCanAssignTasks,
   canViewAll,
-  canManage,
   canViewTask,
   canMutateTask,
   canTransition,
@@ -30,15 +29,14 @@ import {
   mapEligibleAssigneeRow,
 } from '../utils/mappers.js'
 
-
-export async function listEligibleAssignees({ userId, panelTermId, teamId, perms = [] }, client = pool) {
-  const activeMemberships = await findActiveMembershipsForUser(client, userId, panelTermId)
+export async function listEligibleAssignees({ userId, panelTermId, teamId }, db = prisma) {
+  const activeMemberships = await findActiveMembershipsForUser(db, userId, panelTermId)
   const actingMembership = resolveActingMembership(activeMemberships)
 
   // Enforces H2, H10 (can_assign_tasks = true), rank > 0
   assertCanAssignTasks(actingMembership)
 
-  const candidates = await taskAssigneeRepository.findEligibleMemberships(client, {
+  const candidates = await taskAssigneeRepository.findEligibleMemberships(db, {
     panel_term_id: panelTermId,
     team_id: teamId,
   })
@@ -48,10 +46,10 @@ export async function listEligibleAssignees({ userId, panelTermId, teamId, perms
   return filtered.map(mapEligibleAssigneeRow)
 }
 
-export async function createTask({ userId, payload, perms = [] }, customPool = pool) {
-  return withTransaction(async (client) => {
+export async function createTask({ userId, payload }, customDb = prisma) {
+  return withTransaction(async (tx) => {
     try {
-      const activeMemberships = await findActiveMembershipsForUser(client, userId, payload.panel_term_id)
+      const activeMemberships = await findActiveMembershipsForUser(tx, userId, payload.panel_term_id)
       const actingMembership = resolveActingMembership(activeMemberships)
 
       // Must have active membership with can_assign_tasks = true (H10) even with no assignees
@@ -62,7 +60,7 @@ export async function createTask({ userId, payload, perms = [] }, customPool = p
       if (assigneeIds.length > 0) {
         // 1. Load targets and verify active eligibility in term first (H7)
         const targets = await taskAssigneeRepository.loadTargetsForAssignment(
-          client,
+          tx,
           payload.panel_term_id,
           assigneeIds
         )
@@ -83,7 +81,7 @@ export async function createTask({ userId, payload, perms = [] }, customPool = p
       }
 
       // 3. Create task record
-      const task = await taskRepository.create(client, {
+      const task = await taskRepository.create(tx, {
         panel_term_id: payload.panel_term_id,
         team_id: payload.team_id,
         assigner_membership_id: actingMembership.panel_membership_id,
@@ -94,7 +92,7 @@ export async function createTask({ userId, payload, perms = [] }, customPool = p
       })
 
       // 4. Record initial status history
-      await taskStatusHistoryRepository.create(client, {
+      await taskStatusHistoryRepository.create(tx, {
         task_id: task.task_id,
         from_status: null,
         to_status: 'TODO',
@@ -104,29 +102,29 @@ export async function createTask({ userId, payload, perms = [] }, customPool = p
 
       // 5. Add assignees
       if (assigneeIds.length > 0) {
-        await taskAssigneeRepository.addAssignees(client, task.task_id, assigneeIds, userId)
+        await taskAssigneeRepository.addAssignees(tx, task.task_id, assigneeIds, userId)
       }
 
       // 6. Return enriched created task
-      const fullTask = await taskRepository.findById(client, task.task_id)
-      const assignees = await taskAssigneeRepository.findAssigneesForTask(client, task.task_id)
+      const fullTask = await taskRepository.findById(tx, task.task_id)
+      const assignees = await taskAssigneeRepository.findAssigneesForTask(tx, task.task_id)
       return mapTaskRow({ ...fullTask, assignees })
     } catch (err) {
       throw mapPgError(err)
     }
-  }, customPool)
+  }, customDb)
 }
 
-export async function listTasks({ userId, query = {}, perms = [] }, client = pool) {
+export async function listTasks({ userId, query = {}, perms = [] }, db = prisma) {
   try {
     const isManager = canViewAll(perms)
     let actorMembershipIds = []
 
     if (!isManager) {
-      actorMembershipIds = await taskAssigneeRepository.findMembershipIdsForUser(client, userId)
+      actorMembershipIds = await taskAssigneeRepository.findMembershipIdsForUser(db, userId)
     }
 
-    const { tasks, total } = await taskRepository.findAll(client, {
+    const { tasks, total } = await taskRepository.findAll(db, {
       filters: query,
       visibility: {
         canViewAll: isManager,
@@ -142,7 +140,7 @@ export async function listTasks({ userId, query = {}, perms = [] }, client = poo
 
     // Batch query assignees (zero N+1)
     const taskIds = tasks.map((t) => Number(t.task_id))
-    const assigneeMap = await taskAssigneeRepository.findAssigneesForTasks(client, taskIds)
+    const assigneeMap = await taskAssigneeRepository.findAssigneesForTasks(db, taskIds)
 
     const data = tasks.map((t) => {
       const taskAssignees = assigneeMap.get(Number(t.task_id)) || []
@@ -162,18 +160,18 @@ export async function listTasks({ userId, query = {}, perms = [] }, client = poo
   }
 }
 
-export async function getTask({ userId, taskId, perms = [] }, client = pool) {
+export async function getTask({ userId, taskId, perms = [] }, db = prisma) {
   try {
-    const task = await taskRepository.findById(client, taskId)
+    const task = await taskRepository.findById(db, taskId)
     if (!task) {
       throw new AppError('Task not found', { status: 404, code: ERROR_CODES.TASK_NOT_FOUND })
     }
 
-    const assignees = await taskAssigneeRepository.findAssigneesForTask(client, taskId)
+    const assignees = await taskAssigneeRepository.findAssigneesForTask(db, taskId)
     const enriched = { ...task, assignees }
 
     if (!canViewAll(perms)) {
-      const actorMembershipIds = await taskAssigneeRepository.findMembershipIdsForUser(client, userId)
+      const actorMembershipIds = await taskAssigneeRepository.findMembershipIdsForUser(db, userId)
       if (!canViewTask({ task: enriched, actorMembershipIds, perms })) {
         throw new AppError('Task not found', { status: 404, code: ERROR_CODES.TASK_NOT_FOUND })
       }
@@ -185,16 +183,16 @@ export async function getTask({ userId, taskId, perms = [] }, client = pool) {
   }
 }
 
-export async function updateTask({ userId, taskId, payload, perms = [] }, customPool = pool) {
-  return withTransaction(async (client) => {
+export async function updateTask({ userId, taskId, payload, perms = [] }, customDb = prisma) {
+  return withTransaction(async (tx) => {
     try {
-      const task = await taskRepository.findById(client, taskId)
+      const task = await taskRepository.findById(tx, taskId)
       if (!task) {
         throw new AppError('Task not found', { status: 404, code: ERROR_CODES.TASK_NOT_FOUND })
       }
 
-      const assignees = await taskAssigneeRepository.findAssigneesForTask(client, taskId)
-      const actorMembershipIds = await taskAssigneeRepository.findMembershipIdsForUser(client, userId)
+      const assignees = await taskAssigneeRepository.findAssigneesForTask(tx, taskId)
+      const actorMembershipIds = await taskAssigneeRepository.findMembershipIdsForUser(tx, userId)
 
       if (!canViewTask({ task: { ...task, assignees }, actorMembershipIds, perms })) {
         throw new AppError('Task not found', { status: 404, code: ERROR_CODES.TASK_NOT_FOUND })
@@ -207,26 +205,26 @@ export async function updateTask({ userId, taskId, payload, perms = [] }, custom
         })
       }
 
-      await taskRepository.update(client, taskId, payload)
-      const updated = await taskRepository.findById(client, taskId)
-      const currentAssignees = await taskAssigneeRepository.findAssigneesForTask(client, taskId)
+      await taskRepository.update(tx, taskId, payload)
+      const updated = await taskRepository.findById(tx, taskId)
+      const currentAssignees = await taskAssigneeRepository.findAssigneesForTask(tx, taskId)
       return mapTaskRow({ ...updated, assignees: currentAssignees })
     } catch (err) {
       throw mapPgError(err)
     }
-  }, customPool)
+  }, customDb)
 }
 
-export async function addAssignees({ userId, taskId, panelMembershipIds = [], perms = [] }, customPool = pool) {
-  return withTransaction(async (client) => {
+export async function addAssignees({ userId, taskId, panelMembershipIds = [], perms = [] }, customDb = prisma) {
+  return withTransaction(async (tx) => {
     try {
-      const task = await taskRepository.findById(client, taskId)
+      const task = await taskRepository.findById(tx, taskId)
       if (!task) {
         throw new AppError('Task not found', { status: 404, code: ERROR_CODES.TASK_NOT_FOUND })
       }
 
-      const existingAssignees = await taskAssigneeRepository.findAssigneesForTask(client, taskId)
-      const actorMembershipIds = await taskAssigneeRepository.findMembershipIdsForUser(client, userId)
+      const existingAssignees = await taskAssigneeRepository.findAssigneesForTask(tx, taskId)
+      const actorMembershipIds = await taskAssigneeRepository.findMembershipIdsForUser(tx, userId)
 
       if (!canViewTask({ task: { ...task, assignees: existingAssignees }, actorMembershipIds, perms })) {
         throw new AppError('Task not found', { status: 404, code: ERROR_CODES.TASK_NOT_FOUND })
@@ -240,7 +238,7 @@ export async function addAssignees({ userId, taskId, panelMembershipIds = [], pe
       }
 
       // Acting membership in the task's panel term
-      const activeMemberships = await findActiveMembershipsForUser(client, userId, task.panel_term_id)
+      const activeMemberships = await findActiveMembershipsForUser(tx, userId, task.panel_term_id)
       const actingMembership = resolveActingMembership(activeMemberships)
 
       // H10 check
@@ -248,7 +246,7 @@ export async function addAssignees({ userId, taskId, panelMembershipIds = [], pe
 
       // Verify target eligibility in task's term
       const targets = await taskAssigneeRepository.loadTargetsForAssignment(
-        client,
+        tx,
         task.panel_term_id,
         panelMembershipIds
       )
@@ -268,27 +266,27 @@ export async function addAssignees({ userId, taskId, panelMembershipIds = [], pe
       assertCanAssign(actingMembership, targets)
 
       // Insert assignees
-      await taskAssigneeRepository.addAssignees(client, taskId, panelMembershipIds, userId)
+      await taskAssigneeRepository.addAssignees(tx, taskId, panelMembershipIds, userId)
 
       // Return complete current assignees
-      const updatedAssignees = await taskAssigneeRepository.findAssigneesForTask(client, taskId)
+      const updatedAssignees = await taskAssigneeRepository.findAssigneesForTask(tx, taskId)
       return updatedAssignees.map(mapAssigneeRow)
     } catch (err) {
       throw mapPgError(err)
     }
-  }, customPool)
+  }, customDb)
 }
 
-export async function removeAssignee({ userId, taskId, panelMembershipId, perms = [] }, customPool = pool) {
-  return withTransaction(async (client) => {
+export async function removeAssignee({ userId, taskId, panelMembershipId, perms = [] }, customDb = prisma) {
+  return withTransaction(async (tx) => {
     try {
-      const task = await taskRepository.findById(client, taskId)
+      const task = await taskRepository.findById(tx, taskId)
       if (!task) {
         throw new AppError('Task not found', { status: 404, code: ERROR_CODES.TASK_NOT_FOUND })
       }
 
-      const existingAssignees = await taskAssigneeRepository.findAssigneesForTask(client, taskId)
-      const actorMembershipIds = await taskAssigneeRepository.findMembershipIdsForUser(client, userId)
+      const existingAssignees = await taskAssigneeRepository.findAssigneesForTask(tx, taskId)
+      const actorMembershipIds = await taskAssigneeRepository.findMembershipIdsForUser(tx, userId)
 
       if (!canViewTask({ task: { ...task, assignees: existingAssignees }, actorMembershipIds, perms })) {
         throw new AppError('Task not found', { status: 404, code: ERROR_CODES.TASK_NOT_FOUND })
@@ -301,31 +299,30 @@ export async function removeAssignee({ userId, taskId, panelMembershipId, perms 
         })
       }
 
-      const removed = await taskAssigneeRepository.removeAssignee(client, taskId, panelMembershipId)
+      const removed = await taskAssigneeRepository.removeAssignee(tx, taskId, panelMembershipId)
       if (!removed) {
         throw new AppError('Assignee not found on this task', { status: 404, code: ERROR_CODES.TASK_NOT_FOUND })
       }
 
-      const currentTask = await taskRepository.findById(client, taskId)
-      const currentAssignees = await taskAssigneeRepository.findAssigneesForTask(client, taskId)
+      const currentTask = await taskRepository.findById(tx, taskId)
+      const currentAssignees = await taskAssigneeRepository.findAssigneesForTask(tx, taskId)
       return mapTaskRow({ ...currentTask, assignees: currentAssignees })
     } catch (err) {
       throw mapPgError(err, { isDelete: true })
     }
-  }, customPool)
+  }, customDb)
 }
 
-export async function transitionTaskStatus({ userId, taskId, payload, perms = [] }, customPool = pool) {
-  return withTransaction(async (client) => {
+export async function transitionTaskStatus({ userId, taskId, payload, perms = [] }, customDb = prisma) {
+  return withTransaction(async (tx) => {
     try {
-      // Row lock (FOR UPDATE) serializes concurrent transitions
-      const task = await taskRepository.findByIdForUpdate(client, taskId)
+      const task = await taskRepository.findByIdForUpdate(tx, taskId)
       if (!task) {
         throw new AppError('Task not found', { status: 404, code: ERROR_CODES.TASK_NOT_FOUND })
       }
 
-      const assignees = await taskAssigneeRepository.findAssigneesForTask(client, taskId)
-      const actorMembershipIds = await taskAssigneeRepository.findMembershipIdsForUser(client, userId)
+      const assignees = await taskAssigneeRepository.findAssigneesForTask(tx, taskId)
+      const actorMembershipIds = await taskAssigneeRepository.findMembershipIdsForUser(tx, userId)
 
       if (!canViewTask({ task: { ...task, assignees }, actorMembershipIds, perms })) {
         throw new AppError('Task not found', { status: 404, code: ERROR_CODES.TASK_NOT_FOUND })
@@ -348,13 +345,22 @@ export async function transitionTaskStatus({ userId, taskId, payload, perms = []
       const blockedReason = payload.to_status === 'BLOCKED' ? payload.reason : null
       const completedAt = payload.to_status === 'DONE' ? new Date().toISOString() : null
 
-      await taskRepository.updateStatus(client, taskId, {
+      // Atomic conditional update (WHERE task_id = ... AND status = task.status) serializes concurrent transitions
+      const updated = await taskRepository.updateStatus(tx, taskId, {
         status: payload.to_status,
+        expected_status: task.status,
         blocked_reason: blockedReason,
         completed_at: completedAt,
       })
 
-      const history = await taskStatusHistoryRepository.create(client, {
+      if (!updated) {
+        throw new AppError('Task status was changed concurrently; please refresh and retry', {
+          status: 409,
+          code: ERROR_CODES.STATUS_UNCHANGED,
+        })
+      }
+
+      const history = await taskStatusHistoryRepository.create(tx, {
         task_id: taskId,
         from_status: task.status,
         to_status: payload.to_status,
@@ -362,8 +368,8 @@ export async function transitionTaskStatus({ userId, taskId, payload, perms = []
         reason: payload.reason,
       })
 
-      const updatedTask = await taskRepository.findById(client, taskId)
-      const updatedAssignees = await taskAssigneeRepository.findAssigneesForTask(client, taskId)
+      const updatedTask = await taskRepository.findById(tx, taskId)
+      const updatedAssignees = await taskAssigneeRepository.findAssigneesForTask(tx, taskId)
 
       return {
         task: mapTaskRow({ ...updatedTask, assignees: updatedAssignees }),
@@ -372,27 +378,58 @@ export async function transitionTaskStatus({ userId, taskId, payload, perms = []
     } catch (err) {
       throw mapPgError(err)
     }
-  }, customPool)
+  }, customDb)
 }
 
-export async function listTaskStatusHistory({ userId, taskId, perms = [] }, client = pool) {
+export async function listTaskStatusHistory({ userId, taskId, perms = [] }, db = prisma) {
   try {
-    const task = await taskRepository.findById(client, taskId)
+    const task = await taskRepository.findById(db, taskId)
     if (!task) {
       throw new AppError('Task not found', { status: 404, code: ERROR_CODES.TASK_NOT_FOUND })
     }
 
     if (!canViewAll(perms)) {
-      const assignees = await taskAssigneeRepository.findAssigneesForTask(client, taskId)
-      const actorMembershipIds = await taskAssigneeRepository.findMembershipIdsForUser(client, userId)
+      const assignees = await taskAssigneeRepository.findAssigneesForTask(db, taskId)
+      const actorMembershipIds = await taskAssigneeRepository.findMembershipIdsForUser(db, userId)
       if (!canViewTask({ task: { ...task, assignees }, actorMembershipIds, perms })) {
         throw new AppError('Task not found', { status: 404, code: ERROR_CODES.TASK_NOT_FOUND })
       }
     }
 
-    const history = await taskStatusHistoryRepository.findByTaskId(client, taskId)
+    const history = await taskStatusHistoryRepository.findByTaskId(db, taskId)
     return history.map(mapStatusHistoryRow)
   } catch (err) {
     throw mapPgError(err)
   }
+}
+
+export async function deleteTask({ userId, taskId, perms = [] }, customDb = prisma) {
+  return withTransaction(async (tx) => {
+    try {
+      const task = await taskRepository.findById(tx, taskId)
+      if (!task) {
+        throw new AppError('Task not found', { status: 404, code: ERROR_CODES.TASK_NOT_FOUND })
+      }
+
+      const existingAssignees = await taskAssigneeRepository.findAssigneesForTask(tx, taskId)
+      const actorMembershipIds = await taskAssigneeRepository.findMembershipIdsForUser(tx, userId)
+
+      if (!canViewTask({ task: { ...task, assignees: existingAssignees }, actorMembershipIds, perms })) {
+        throw new AppError('Task not found', { status: 404, code: ERROR_CODES.TASK_NOT_FOUND })
+      }
+
+      if (!canMutateTask({ task, actorMembershipIds, perms })) {
+        throw new AppError('You are not authorized to delete this task', {
+          status: 403,
+          code: ERROR_CODES.FORBIDDEN,
+        })
+      }
+
+      await taskRepository.deleteById(tx, taskId)
+
+      return true
+    } catch (err) {
+      throw mapPgError(err, { isDelete: true })
+    }
+  }, customDb)
 }

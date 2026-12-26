@@ -1,55 +1,68 @@
 /**
- * taskStatusHistoryRepository.js — Task Status History Repository
- * 
+ * taskStatusHistoryRepository.js — Task Status History Repository (Prisma ORM)
+ *
  * Manages insert-only status history auditing.
  */
 
 import { toInt } from '../utils/mappers.js'
 
-export async function create(client, { task_id, from_status = null, to_status, changed_by_user_id = null, reason = null }) {
-  const query = `
-    INSERT INTO adm_task_status_history (
-      task_id,
+export async function create(
+  db,
+  { task_id, from_status = null, to_status, changed_by_user_id = null, reason = null }
+) {
+  return db.adm_task_status_history.create({
+    data: {
+      task_id: BigInt(task_id),
       from_status,
       to_status,
-      changed_by_user_id,
-      reason
-    )
-    VALUES ($1, $2, $3, $4, $5)
-    RETURNING task_status_history_id, task_id, from_status, to_status, changed_by_user_id, reason, created_at
-  `
-  const result = await client.query(query, [
-    task_id,
-    from_status,
-    to_status,
-    changed_by_user_id,
-    reason,
-  ])
-  return result.rows[0]
+      changed_by_user_id:
+        changed_by_user_id !== null && changed_by_user_id !== undefined
+          ? BigInt(changed_by_user_id)
+          : null,
+      reason,
+    },
+    select: {
+      task_status_history_id: true,
+      task_id: true,
+      from_status: true,
+      to_status: true,
+      changed_by_user_id: true,
+      reason: true,
+      created_at: true,
+    },
+  })
 }
 
-export async function findByTaskId(client, taskId) {
-  const query = `
-    SELECT
-      h.task_status_history_id,
-      h.task_id,
-      h.from_status,
-      h.to_status,
-      h.changed_by_user_id,
-      COALESCE(prof.full_name, mem.member_name) AS changed_by_user_name,
-      h.reason,
-      h.created_at
-    FROM adm_task_status_history h
-    LEFT JOIN core_user_profiles prof ON h.changed_by_user_id = prof.user_id
-    LEFT JOIN core_members mem ON h.changed_by_user_id = mem.user_id
-    WHERE h.task_id = $1
-    ORDER BY h.created_at ASC, h.task_status_history_id ASC
-  `
-  const result = await client.query(query, [taskId])
-  return result.rows.map((r) => ({
-    ...r,
+export async function findByTaskId(db, taskId) {
+  const rows = await db.adm_task_status_history.findMany({
+    where: { task_id: BigInt(taskId) },
+    select: {
+      task_status_history_id: true,
+      task_id: true,
+      from_status: true,
+      to_status: true,
+      changed_by_user_id: true,
+      reason: true,
+      created_at: true,
+      changed_by_user: {
+        select: {
+          profile: { select: { full_name: true } },
+          member: { select: { member_name: true } },
+        },
+      },
+    },
+    orderBy: [{ created_at: 'asc' }, { task_status_history_id: 'asc' }],
+  })
+
+  return rows.map((r) => ({
     task_status_history_id: toInt(r.task_status_history_id),
     task_id: toInt(r.task_id),
+    from_status: r.from_status,
+    to_status: r.to_status,
     changed_by_user_id: toInt(r.changed_by_user_id),
+    changed_by_user_name:
+      r.changed_by_user?.profile?.full_name ?? r.changed_by_user?.member?.member_name ?? null,
+    reason: r.reason,
+    created_at: r.created_at,
   }))
 }

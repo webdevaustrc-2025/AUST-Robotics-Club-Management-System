@@ -11,7 +11,7 @@
 import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import pg from 'pg'
-import { createWorld, cleanupWorld, LADDER_SPECS } from '../helpers/fixtures.js'
+import { createWorld, cleanupWorld } from '../helpers/fixtures.js'
 
 const { Pool } = pg
 

@@ -1,5 +1,5 @@
 /**
- * pgErrors.test.js — Unit Tests for PostgreSQL Error Mapping
+ * pgErrors.test.js — Unit Tests for Prisma & PostgreSQL Error Mapping
  */
 
 import { describe, it } from 'node:test'
@@ -16,42 +16,50 @@ describe('pgErrors Utility Unit Suite', () => {
     assert.equal(mapped.code, ERROR_CODES.FORBIDDEN)
   })
 
-  it('maps 23503 foreign key violation to 422 REFERENCE_NOT_FOUND', () => {
+  it('maps P2003 / 23503 foreign key violation to 422 REFERENCE_NOT_FOUND', () => {
+    const prismaErr = { code: 'P2003', message: 'Foreign key constraint failed on field: team_id' }
+    const mappedPrisma = mapPgError(prismaErr)
+    assert.equal(mappedPrisma.status, 422)
+    assert.equal(mappedPrisma.code, ERROR_CODES.REFERENCE_NOT_FOUND)
+
     const pgErr = { code: '23503', message: 'foreign key constraint "fk_team" failed' }
-    const mapped = mapPgError(pgErr)
-    assert.equal(mapped.status, 422)
-    assert.equal(mapped.code, ERROR_CODES.REFERENCE_NOT_FOUND)
+    const mappedPg = mapPgError(pgErr)
+    assert.equal(mappedPg.status, 422)
+    assert.equal(mappedPg.code, ERROR_CODES.REFERENCE_NOT_FOUND)
   })
 
-  it('maps 23503 in delete context to 409 ASSIGNEE_IN_USE', () => {
-    const pgErr = { code: '23503', message: 'violates foreign key constraint' }
-    const mapped = mapPgError(pgErr, { isDelete: true })
-    assert.equal(mapped.status, 409)
-    assert.equal(mapped.code, ERROR_CODES.ASSIGNEE_IN_USE)
+  it('maps P2003 / 23503 in delete context to 409 ASSIGNEE_IN_USE', () => {
+    const mappedPrisma = mapPgError({ code: 'P2003' }, { isDelete: true })
+    assert.equal(mappedPrisma.status, 409)
+    assert.equal(mappedPrisma.code, ERROR_CODES.ASSIGNEE_IN_USE)
+
+    const mappedPg = mapPgError({ code: '23503' }, { isDelete: true })
+    assert.equal(mappedPg.status, 409)
+    assert.equal(mappedPg.code, ERROR_CODES.ASSIGNEE_IN_USE)
   })
 
-  it('maps 23505 unique constraint violation to 409 CONFLICT', () => {
-    const pgErr = { code: '23505', message: 'duplicate key value violates unique constraint' }
-    const mapped = mapPgError(pgErr)
-    assert.equal(mapped.status, 409)
-    assert.equal(mapped.code, ERROR_CODES.CONFLICT)
+  it('maps P2002 / 23505 unique constraint violation to 409 CONFLICT', () => {
+    const mappedPrisma = mapPgError({ code: 'P2002' })
+    assert.equal(mappedPrisma.status, 409)
+    assert.equal(mappedPrisma.code, ERROR_CODES.CONFLICT)
+
+    const mappedPg = mapPgError({ code: '23505' })
+    assert.equal(mappedPg.status, 409)
+    assert.equal(mappedPg.code, ERROR_CODES.CONFLICT)
   })
 
-  it('maps 23514 check constraint violation to 400 VALIDATION_ERROR', () => {
-    const pgErr = { code: '23514', message: 'check constraint failed' }
-    const mapped = mapPgError(pgErr)
-    assert.equal(mapped.status, 400)
-    assert.equal(mapped.code, ERROR_CODES.VALIDATION_ERROR)
+  it('maps P2025 record not found to 404 TASK_NOT_FOUND', () => {
+    const mapped = mapPgError({ code: 'P2025' })
+    assert.equal(mapped.status, 404)
+    assert.equal(mapped.code, ERROR_CODES.TASK_NOT_FOUND)
   })
 
-  it('maps 22P02 and 22003 invalid syntax or overflow to 400 VALIDATION_ERROR', () => {
-    const err1 = mapPgError({ code: '22P02' })
-    assert.equal(err1.status, 400)
-    assert.equal(err1.code, ERROR_CODES.VALIDATION_ERROR)
-
-    const err2 = mapPgError({ code: '22003' })
-    assert.equal(err2.status, 400)
-    assert.equal(err2.code, ERROR_CODES.VALIDATION_ERROR)
+  it('maps P2000, P2007, P2023 and PG 23514/22P02/22003 to 400 VALIDATION_ERROR', () => {
+    for (const code of ['P2000', 'P2007', 'P2023', '23514', '22P02', '22003']) {
+      const err = mapPgError({ code })
+      assert.equal(err.status, 400)
+      assert.equal(err.code, ERROR_CODES.VALIDATION_ERROR)
+    }
   })
 
   it('maps unknown error to 500 INTERNAL_ERROR with generic message and no SQL text', () => {

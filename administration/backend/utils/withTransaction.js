@@ -1,38 +1,20 @@
 /**
- * withTransaction.js — Transaction Helper
- * 
- * Safely executes database operations inside a BEGIN ... COMMIT block.
- * Automatically performs ROLLBACK on error and guarantees client release.
+ * withTransaction.js — Prisma Transaction Helper
+ *
+ * Executes database operations atomically inside `prisma.$transaction`.
  */
 
-import pool from '../../../shared-features/backend/database/db.js'
+import prisma from '../../../shared-features/backend/database/prisma.js'
 
 /**
- * Runs an asynchronous callback inside a database transaction.
- * Accepts an optional pool/client, defaulting to the shared connection pool.
+ * Runs an asynchronous callback inside a Prisma interactive transaction.
+ * Accepts an optional PrismaClient/mock db instance, defaulting to the shared Prisma client.
  */
-export async function withTransaction(callback, customPool = pool) {
-  // If customPool has a connect method, it is a Pool
-  const client = typeof customPool.connect === 'function' ? await customPool.connect() : customPool
-  const isPooledClient = typeof customPool.connect === 'function'
-
-  try {
-    await client.query('BEGIN')
-    const result = await callback(client)
-    await client.query('COMMIT')
-    return result
-  } catch (err) {
-    try {
-      await client.query('ROLLBACK')
-    } catch {
-      // Ignore rollback failure if connection was lost
-    }
-    throw err
-  } finally {
-    if (isPooledClient && typeof client.release === 'function') {
-      client.release()
-    }
+export async function withTransaction(callback, db = prisma) {
+  if (db && typeof db.$transaction === 'function') {
+    return db.$transaction((tx) => callback(tx))
   }
+  return callback(db)
 }
 
 export default withTransaction

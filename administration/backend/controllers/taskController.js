@@ -199,6 +199,21 @@ export function createTaskController(service = defaultTaskService) {
         next(err)
       }
     },
+
+    async deleteTask(req, res, next) {
+      try {
+        const taskId = parseBigintId(req.params.taskId, 'taskId')
+        await service.deleteTask({
+          userId: getUserId(req),
+          taskId,
+          perms: getUserPerms(req),
+        })
+
+        res.json({ data: { success: true } })
+      } catch (err) {
+        next(err)
+      }
+    },
   }
 }
 
@@ -213,3 +228,4 @@ export const addAssignees = defaultController.addAssignees
 export const removeAssignee = defaultController.removeAssignee
 export const transitionStatus = defaultController.transitionStatus
 export const getStatusHistory = defaultController.getStatusHistory
+export const deleteTask = defaultController.deleteTask

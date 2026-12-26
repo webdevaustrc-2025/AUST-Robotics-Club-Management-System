@@ -1,9 +1,9 @@
 /**
  * taskAccess.js — Task Access Context & Authorization
- * 
+ *
  * Provides:
- * 1. Shared active-membership SQL fragment and boundary evaluator.
- * 2. Repository reader for active user memberships.
+ * 1. Shared active-membership Prisma filter and pure boundary evaluator.
+ * 2. Prisma reader for active user memberships.
  * 3. H2 acting membership resolver.
  * 4. H10 assignment authority assertion.
  * 5. Pure task permission and ownership evaluators.
@@ -13,12 +13,23 @@ import { AppError } from '../utils/pgErrors.js'
 import { ERROR_CODES, TASK_PERMISSIONS } from '../constants/taskConstants.js'
 
 /**
- * Single canonical SQL fragment for active panel memberships.
- * Boundary: ended_at IS NULL or ended_at >= CURRENT_DATE.
+ * Returns UTC midnight Date representing the date-only boundary for `ended_at >= CURRENT_DATE`.
  */
-export function getActiveMembershipSql(tableAlias = 'm') {
-  const prefix = tableAlias ? `${tableAlias}.` : ''
-  return `(${prefix}status = 'ACTIVE' AND (${prefix}ended_at IS NULL OR ${prefix}ended_at >= CURRENT_DATE))`
+function getDateOnlyUtc(referenceDate = new Date()) {
+  const d = new Date(referenceDate)
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
+}
+
+/**
+ * Single canonical Prisma `where` filter for active panel memberships.
+ * Boundary: status = 'ACTIVE' AND (ended_at IS NULL OR ended_at >= CURRENT_DATE).
+ */
+export function getActiveMembershipWhere(referenceDate = new Date()) {
+  const todayUtc = getDateOnlyUtc(referenceDate)
+  return {
+    status: 'ACTIVE',
+    OR: [{ ended_at: null }, { ended_at: { gte: todayUtc } }],
+  }
 }
 
 /**
@@ -28,50 +39,61 @@ export function isMembershipActive(membership, referenceDate = new Date()) {
   if (!membership || membership.status !== 'ACTIVE') return false
   if (!membership.ended_at) return true
 
-  // Standardize reference date to midnight UTC/local
-  const ref = new Date(referenceDate)
-  ref.setHours(0, 0, 0, 0)
-
-  const ended = new Date(membership.ended_at)
-  ended.setHours(0, 0, 0, 0)
+  const ref = getDateOnlyUtc(referenceDate)
+  const ended = getDateOnlyUtc(membership.ended_at)
 
   return ended.getTime() >= ref.getTime()
 }
 
 /**
- * Reads all active memberships for a user in a given panel term.
+ * Reads all active memberships for a user in a given panel term via Prisma ORM.
  */
-export async function findActiveMembershipsForUser(client, userId, panelTermId) {
-  const query = `
-    SELECT
-      m.panel_membership_id,
-      m.panel_term_id,
-      m.member_id,
-      m.position_id,
-      m.team_id,
-      p.hierarchy_level AS rank,
-      p.can_assign_tasks,
-      p.position_name,
-      p.position_key,
-      mem.member_name
-    FROM adm_panel_memberships m
-    JOIN core_members mem ON m.member_id = mem.member_id
-    JOIN adm_positions p ON m.position_id = p.position_id
-    WHERE mem.user_id = $1
-      AND m.panel_term_id = $2
-      AND ${getActiveMembershipSql('m')}
-    ORDER BY p.hierarchy_level DESC, m.panel_membership_id ASC
-  `
-  const result = await client.query(query, [userId, panelTermId])
-  return result.rows.map((row) => ({
-    ...row,
+export async function findActiveMembershipsForUser(db, userId, panelTermId) {
+  const rows = await db.adm_panel_memberships.findMany({
+    where: {
+      panel_term_id: BigInt(panelTermId),
+      ...getActiveMembershipWhere(),
+      member: {
+        user_id: BigInt(userId),
+      },
+    },
+    select: {
+      panel_membership_id: true,
+      panel_term_id: true,
+      member_id: true,
+      position_id: true,
+      team_id: true,
+      position: {
+        select: {
+          hierarchy_level: true,
+          can_assign_tasks: true,
+          position_name: true,
+          position_key: true,
+        },
+      },
+      member: {
+        select: {
+          member_name: true,
+        },
+      },
+    },
+    orderBy: [
+      { position: { hierarchy_level: 'desc' } },
+      { panel_membership_id: 'asc' },
+    ],
+  })
+
+  return rows.map((row) => ({
     panel_membership_id: Number(row.panel_membership_id),
     panel_term_id: Number(row.panel_term_id),
     member_id: Number(row.member_id),
     position_id: Number(row.position_id),
-    team_id: row.team_id ? Number(row.team_id) : null,
-    rank: Number(row.rank) || 0,
-    can_assign_tasks: Boolean(row.can_assign_tasks),
+    team_id: row.team_id !== null && row.team_id !== undefined ? Number(row.team_id) : null,
+    rank: Number(row.position?.hierarchy_level) || 0,
+    can_assign_tasks: Boolean(row.position?.can_assign_tasks),
+    position_name: row.position?.position_name,
+    position_key: row.position?.position_key,
+    member_name: row.member?.member_name,
   }))
 }
 

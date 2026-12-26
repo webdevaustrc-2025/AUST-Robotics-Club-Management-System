@@ -3,10 +3,12 @@ import {
   AlertCircle,
   AlertTriangle,
   Eye,
+  LayoutGrid,
   Plus,
   RefreshCw,
   RotateCcw,
   Search,
+  Table2,
   Trash2,
 } from 'lucide-react'
 import Badge from '../../../shared-features/frontend/components/Badge.jsx'
@@ -14,6 +16,7 @@ import Button from '../../../shared-features/frontend/components/Button.jsx'
 import DataTable from '../../../shared-features/frontend/components/DataTable.jsx'
 import Loader from '../../../shared-features/frontend/components/Loader.jsx'
 import StatusTransitionModal from '../components/StatusTransitionModal.jsx'
+import TaskBoardView from '../components/TaskBoardView.jsx'
 import TaskDetailModal from '../components/TaskDetailModal.jsx'
 import TaskFormModal from '../components/TaskFormModal.jsx'
 import ConfirmDeleteModal from '../components/ConfirmDeleteModal.jsx'
@@ -67,6 +70,9 @@ function TaskManagement() {
     tasks,
     teams,
     panelTerms,
+    activePanelTerm,
+    activePanelTermId,
+    setSelectedPanelTermId,
     loading,
     error,
     filters,
@@ -77,9 +83,12 @@ function TaskManagement() {
     deleteTask,
   } = useTasks()
 
-  const { eligibleMembers, reloadEligible } = useTaskAssignees()
+  const { eligibleMembers, canAssign, eligibilityError, reloadEligible } = useTaskAssignees(null, {
+    panelTermId: activePanelTermId,
+  })
 
-  // Modal states
+  // View mode & modal states
+  const [viewMode, setViewMode] = useState('table')
   const [formModalOpen, setFormModalOpen] = useState(false)
   const [editingTask, setEditingTask] = useState(null)
   const [detailModalOpen, setDetailModalOpen] = useState(false)
@@ -89,6 +98,7 @@ function TaskManagement() {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false)
   const [taskToDelete, setTaskToDelete] = useState(null)
   const [isDeleting, setIsDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState(null)
 
   // Calculate high-level summary metrics
   const stats = useMemo(() => {
@@ -128,6 +138,7 @@ function TaskManagement() {
 
   // Open Delete Confirmation Modal
   const handleOpenDeleteConfirm = (task) => {
+    setDeleteError(null)
     setTaskToDelete(task)
     setDeleteModalOpen(true)
   }
@@ -165,12 +176,13 @@ function TaskManagement() {
   const handleConfirmDelete = async () => {
     if (!taskToDelete) return
     setIsDeleting(true)
+    setDeleteError(null)
     try {
       await handleDeleteTask(taskToDelete)
       setDeleteModalOpen(false)
       setTaskToDelete(null)
     } catch (err) {
-      console.error('Failed to delete task:', err)
+      setDeleteError(err.message || 'Failed to delete task')
     } finally {
       setIsDeleting(false)
     }
@@ -363,9 +375,24 @@ function TaskManagement() {
               Administration / Operations
             </span>
             <span className="text-subtle">•</span>
-            <span className="font-mono text-xs text-brand-400">
-              {panelTerms[0]?.term_name || 'Current Term'}
-            </span>
+            {panelTerms.length > 1 ? (
+              <select
+                aria-label="Active panel term"
+                value={activePanelTermId ?? ''}
+                onChange={(e) => setSelectedPanelTermId(Number(e.target.value))}
+                className="rounded-sm border border-edge bg-surface-1 px-2 py-0.5 font-mono text-xs text-brand-400 transition-colors focus:border-brand-500 focus:outline-none"
+              >
+                {panelTerms.map((t) => (
+                  <option key={t.panel_term_id} value={t.panel_term_id} className="bg-surface-2 text-ink">
+                    {t.term_name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="font-mono text-xs text-brand-400">
+                {activePanelTerm?.term_name || 'Current Term'}
+              </span>
+            )}
           </div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">
             Task Management & Assignment
@@ -376,7 +403,46 @@ function TaskManagement() {
         </div>
 
         <div className="flex items-center gap-3 shrink-0 self-start sm:self-auto">
-          <Button variant="primary" size="md" onClick={handleOpenCreate}>
+          <div
+            role="group"
+            aria-label="Task view mode"
+            className="inline-flex rounded-sm border border-edge bg-surface-1 p-0.5"
+          >
+            <button
+              type="button"
+              onClick={() => setViewMode('table')}
+              aria-pressed={viewMode === 'table'}
+              className={`inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1.5 text-xs font-medium transition-colors duration-fast ${
+                viewMode === 'table'
+                  ? 'bg-surface-3 text-brand-300'
+                  : 'text-subtle hover:text-ink'
+              }`}
+            >
+              <Table2 size={14} />
+              Table
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('board')}
+              aria-pressed={viewMode === 'board'}
+              className={`inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1.5 text-xs font-medium transition-colors duration-fast ${
+                viewMode === 'board'
+                  ? 'bg-surface-3 text-brand-300'
+                  : 'text-subtle hover:text-ink'
+              }`}
+            >
+              <LayoutGrid size={14} />
+              Board
+            </button>
+          </div>
+
+          <Button
+            variant="primary"
+            size="md"
+            onClick={handleOpenCreate}
+            disabled={!canAssign}
+            title={!canAssign ? eligibilityError || 'Active authority required to create tasks' : undefined}
+          >
             <Plus size={18} strokeWidth={2.5} />
             <span>New Task</span>
           </Button>
@@ -529,11 +595,19 @@ function TaskManagement() {
             </span>
           </div>
 
-          <DataTable
-            columns={tableColumns}
-            rows={tableRows}
-            emptyMessage="No tasks found matching your filter criteria. Try resetting filters or create a new task."
-          />
+          {viewMode === 'board' ? (
+            <TaskBoardView
+              tasks={tasks}
+              onInspect={handleOpenDetail}
+              onChangeStatus={handleOpenStatusModal}
+            />
+          ) : (
+            <DataTable
+              columns={tableColumns}
+              rows={tableRows}
+              emptyMessage="No tasks found matching your filter criteria. Try resetting filters or create a new task."
+            />
+          )}
         </div>
       )}
 
@@ -545,7 +619,10 @@ function TaskManagement() {
         initialData={editingTask}
         teams={teams}
         panelTerms={panelTerms}
+        activePanelTermId={activePanelTermId}
         eligibleMembers={eligibleMembers}
+        canAssign={canAssign}
+        eligibilityError={eligibilityError}
       />
 
       <TaskDetailModal
@@ -559,6 +636,7 @@ function TaskManagement() {
         onDelete={handleDeleteTask}
         onTaskUpdated={handleTaskUpdatedInDetail}
         eligibleMembers={eligibleMembers}
+        canAssign={canAssign}
       />
 
       <StatusTransitionModal
@@ -581,10 +659,12 @@ function TaskManagement() {
         onClose={() => {
           setDeleteModalOpen(false)
           setTaskToDelete(null)
+          setDeleteError(null)
         }}
         onConfirm={handleConfirmDelete}
         task={taskToDelete}
         loading={isDeleting}
+        error={deleteError}
       />
     </div>
   )

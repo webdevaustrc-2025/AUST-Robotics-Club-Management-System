@@ -29,7 +29,8 @@ export function verifySafetyGuard({ nodeEnv, testDbUrl, devEnvContent }) {
     testUrlParsed = new URL(testDbUrl)
   } catch (err) {
     throw new Error(
-      `[DATABASE SAFETY GUARD] Refusal: Test DATABASE_URL is not a valid URL: ${err.message}`
+      `[DATABASE SAFETY GUARD] Refusal: Test DATABASE_URL is not a valid URL: ${err.message}`,
+      { cause: err }
     )
   }
 

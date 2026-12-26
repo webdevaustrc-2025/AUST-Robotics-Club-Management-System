@@ -27,30 +27,33 @@ function formatShortTime(iso) {
 }
 
 function TaskStatusTimeline({ taskId, refreshTrigger }) {
-  const [history, setHistory] = useState([])
-  const [loading, setLoading] = useState(true)
+  const [state, setState] = useState({ loadedKey: null, history: [] })
+  const requestKey = taskId ? `${taskId}:${refreshTrigger}` : null
 
   useEffect(() => {
     let active = true
-    if (!taskId) return
+    if (!requestKey) return
 
-    setLoading(true)
     listTaskStatusHistory(taskId)
       .then((data) => {
         if (active) {
-          setHistory(data)
-          setLoading(false)
+          setState({ loadedKey: requestKey, history: data })
         }
       })
       .catch((err) => {
         console.error('Failed to load status history:', err)
-        if (active) setLoading(false)
+        if (active) {
+          setState((prev) => ({ loadedKey: requestKey, history: prev.history }))
+        }
       })
 
     return () => {
       active = false
     }
-  }, [taskId, refreshTrigger])
+  }, [taskId, requestKey])
+
+  const loading = Boolean(requestKey && state.loadedKey !== requestKey)
+  const history = state.history
 
   if (loading) {
     return (

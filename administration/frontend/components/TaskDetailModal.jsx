@@ -73,6 +73,7 @@ function TaskDetailModal({
   onDelete,
   onTaskUpdated,
   eligibleMembers = [],
+  canAssign = true,
 }) {
   const [showAddAssignee, setShowAddAssignee] = useState(false)
   const [selectedToAdd, setSelectedToAdd] = useState([])
@@ -263,14 +264,16 @@ function TaskDetailModal({
                 Assigned Panel Members ({task.assignees?.length || 0})
               </h3>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowAddAssignee(!showAddAssignee)}
-              className="inline-flex items-center gap-1.5 font-mono text-xs text-brand-400 hover:text-brand-300 transition-colors"
-            >
-              <UserPlus size={13} />
-              {showAddAssignee ? 'Cancel' : 'Add Assignee'}
-            </button>
+            {canAssign && (
+              <button
+                type="button"
+                onClick={() => setShowAddAssignee(!showAddAssignee)}
+                className="inline-flex items-center gap-1.5 font-mono text-xs text-brand-400 hover:text-brand-300 transition-colors"
+              >
+                <UserPlus size={13} />
+                {showAddAssignee ? 'Cancel' : 'Add Assignee'}
+              </button>
+            )}
           </div>
 
           {/* Inline Add Assignees Box */}

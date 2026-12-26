@@ -5,44 +5,73 @@ import {
   unassignMember as apiUnassignMember,
 } from '../services/tasksApi.js'
 
-export function useTaskAssignees(taskId, teamId = 'ALL') {
+const AUTHORITY_DENIED_CODES = new Set([
+  'NO_ACTIVE_MEMBERSHIP',
+  'CANNOT_ASSIGN_TASKS',
+  'POSITION_NOT_IN_HIERARCHY',
+  'FORBIDDEN',
+])
+
+export function useTaskAssignees(taskId, { panelTermId = null, teamId = 'ALL' } = {}) {
   const [eligibleMembers, setEligibleMembers] = useState([])
-  const [loadingEligible, setLoadingEligible] = useState(true)
+  const [loadingEligible, setLoadingEligible] = useState(false)
   const [mutating, setMutating] = useState(false)
   const [error, setError] = useState(null)
+  const [eligibilityError, setEligibilityError] = useState(null)
+  const [canAssign, setCanAssign] = useState(true)
 
   useEffect(() => {
+    if (!panelTermId) return
     let active = true
-    listEligibleAssignees({ team_id: teamId })
+
+    listEligibleAssignees({ panel_term_id: panelTermId, team_id: teamId })
       .then((data) => {
         if (active) {
           setEligibleMembers(data)
+          setCanAssign(true)
+          setEligibilityError(null)
           setLoadingEligible(false)
         }
       })
       .catch((err) => {
         if (active) {
-          setError(err.message || 'Failed to load eligible panel members')
+          if (AUTHORITY_DENIED_CODES.has(err.code)) {
+            setEligibleMembers([])
+            setCanAssign(false)
+            setEligibilityError(err.message || 'You do not have permission to assign tasks in this term.')
+          } else {
+            setError(err.message || 'Failed to load eligible panel members')
+          }
           setLoadingEligible(false)
         }
       })
+
     return () => {
       active = false
     }
-  }, [teamId])
+  }, [panelTermId, teamId])
 
   const reloadEligible = useCallback(async () => {
+    if (!panelTermId) return
     setLoadingEligible(true)
     setError(null)
     try {
-      const data = await listEligibleAssignees({ team_id: teamId })
+      const data = await listEligibleAssignees({ panel_term_id: panelTermId, team_id: teamId })
       setEligibleMembers(data)
+      setCanAssign(true)
+      setEligibilityError(null)
     } catch (err) {
-      setError(err.message || 'Failed to load eligible panel members')
+      if (AUTHORITY_DENIED_CODES.has(err.code)) {
+        setEligibleMembers([])
+        setCanAssign(false)
+        setEligibilityError(err.message || 'You do not have permission to assign tasks in this term.')
+      } else {
+        setError(err.message || 'Failed to load eligible panel members')
+      }
     } finally {
       setLoadingEligible(false)
     }
-  }, [teamId])
+  }, [panelTermId, teamId])
 
   const assignMembers = async (panelMembershipIds) => {
     if (!taskId) return null
@@ -79,6 +108,8 @@ export function useTaskAssignees(taskId, teamId = 'ALL') {
     loadingEligible,
     mutating,
     error,
+    eligibilityError,
+    canAssign,
     assignMembers,
     unassignMember,
     reloadEligible,

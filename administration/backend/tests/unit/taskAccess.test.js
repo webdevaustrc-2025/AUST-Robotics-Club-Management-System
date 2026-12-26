@@ -5,7 +5,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  getActiveMembershipSql,
+  getActiveMembershipWhere,
   isMembershipActive,
   resolveActingMembership,
   assertCanAssignTasks,
@@ -18,10 +18,14 @@ import {
 import { ERROR_CODES } from '../../constants/taskConstants.js'
 
 describe('taskAccess Service Unit Suite', () => {
-  it('getActiveMembershipSql returns canonical SQL condition', () => {
-    const sql = getActiveMembershipSql('mem')
-    assert.ok(sql.includes("mem.status = 'ACTIVE'"))
-    assert.ok(sql.includes('mem.ended_at IS NULL OR mem.ended_at >= CURRENT_DATE'))
+  it('getActiveMembershipWhere returns canonical Prisma active membership filter', () => {
+    const ref = new Date('2026-10-09T15:30:00Z')
+    const where = getActiveMembershipWhere(ref)
+    assert.equal(where.status, 'ACTIVE')
+    assert.deepEqual(where.OR, [
+      { ended_at: null },
+      { ended_at: { gte: new Date('2026-10-09T00:00:00.000Z') } },
+    ])
   })
 
   it('isMembershipActive validates boundaries around reference date', () => {

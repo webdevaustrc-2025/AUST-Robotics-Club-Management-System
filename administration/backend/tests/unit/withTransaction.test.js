@@ -1,5 +1,5 @@
 /**
- * withTransaction.test.js — Unit Tests for withTransaction Helper
+ * withTransaction.test.js — Unit Tests for Prisma withTransaction Helper
  */
 
 import { describe, it } from 'node:test'
@@ -7,63 +7,55 @@ import assert from 'node:assert/strict'
 import { withTransaction } from '../../utils/withTransaction.js'
 
 describe('withTransaction Utility Unit Suite', () => {
-  it('commits on success and releases the pooled client', async () => {
-    const executed = []
-    let released = false
+  it('delegates to Prisma $transaction and returns callback result on success', async () => {
+    let txCalls = 0
+    const fakeTx = { adm_tasks: {} }
 
-    const fakeClient = {
-      query: async (sql) => {
-        executed.push(sql)
-        return { rows: [] }
-      },
-      release: () => {
-        released = true
+    const fakePrisma = {
+      async $transaction(fn) {
+        txCalls += 1
+        return fn(fakeTx)
       },
     }
 
-    const fakePool = {
-      connect: async () => fakeClient,
-    }
-
-    const result = await withTransaction(async (client) => {
-      await client.query('SELECT 1')
+    const result = await withTransaction(async (tx) => {
+      assert.equal(tx, fakeTx)
       return 'success_val'
-    }, fakePool)
+    }, fakePrisma)
 
     assert.equal(result, 'success_val')
-    assert.deepEqual(executed, ['BEGIN', 'SELECT 1', 'COMMIT'])
-    assert.equal(released, true)
+    assert.equal(txCalls, 1)
   })
 
-  it('rolls back on error, rethrows, and always releases client', async () => {
-    const executed = []
-    let released = false
+  it('rethrows errors from inside $transaction', async () => {
+    let txCalls = 0
+    const fakeTx = { adm_tasks: {} }
 
-    const fakeClient = {
-      query: async (sql) => {
-        executed.push(sql)
-        return { rows: [] }
+    const fakePrisma = {
+      async $transaction(fn) {
+        txCalls += 1
+        return fn(fakeTx)
       },
-      release: () => {
-        released = true
-      },
-    }
-
-    const fakePool = {
-      connect: async () => fakeClient,
     }
 
     await assert.rejects(
       async () => {
-        await withTransaction(async (client) => {
-          await client.query('INSERT INTO fail')
+        await withTransaction(async () => {
           throw new Error('boom')
-        }, fakePool)
+        }, fakePrisma)
       },
       /boom/
     )
 
-    assert.deepEqual(executed, ['BEGIN', 'INSERT INTO fail', 'ROLLBACK'])
-    assert.equal(released, true)
+    assert.equal(txCalls, 1)
+  })
+
+  it('runs directly when passed an existing transaction client without $transaction', async () => {
+    const fakeTx = { adm_tasks: {} }
+    const result = await withTransaction(async (tx) => {
+      assert.equal(tx, fakeTx)
+      return 42
+    }, fakeTx)
+    assert.equal(result, 42)
   })
 })

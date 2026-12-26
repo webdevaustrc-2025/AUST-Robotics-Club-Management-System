@@ -276,6 +276,10 @@ export function validateListQuery(query = {}) {
     }
   }
 
+  if (query.search !== undefined && typeof query.search === 'string' && query.search.trim()) {
+    value.search = query.search.trim()
+  }
+
   const limit = query.limit !== undefined ? Number(query.limit) : 100
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
     errors.limit = ['limit must be an integer between 1 and 100']

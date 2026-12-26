@@ -27,6 +27,7 @@ export function createTaskRouter({ authenticate, requirePermission, service } = 
   // 3. Task item routes
   router.get('/:taskId', controller.getTask)
   router.patch('/:taskId', controller.updateTask)
+  router.delete('/:taskId', controller.deleteTask)
 
   // 4. Assignee routes
   router.post('/:taskId/assignees', permMiddleware('adm.task.create'), controller.addAssignees)

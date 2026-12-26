@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   createTask as apiCreateTask,
   deleteTask as apiDeleteTask,
@@ -22,6 +22,24 @@ export function useTasks(initialFilters = {}) {
     search: '',
     ...initialFilters,
   })
+
+  const [selectedPanelTermId, setSelectedPanelTermId] = useState(null)
+
+  // Derive the active panel term ID dynamically (preferring an ACTIVE term with active memberships)
+  const activePanelTerm = useMemo(() => {
+    if (selectedPanelTermId !== null) {
+      const explicit = panelTerms.find((t) => Number(t.panel_term_id) === Number(selectedPanelTermId))
+      if (explicit) return explicit
+    }
+    return (
+      panelTerms.find((t) => t.status === 'ACTIVE' && (t.active_membership_count || 0) > 0) ||
+      panelTerms.find((t) => t.status === 'ACTIVE') ||
+      panelTerms[0] ||
+      null
+    )
+  }, [panelTerms, selectedPanelTermId])
+
+  const activePanelTermId = activePanelTerm?.panel_term_id ?? null
 
   // Load static teams & panel terms on mount
   useEffect(() => {
@@ -48,6 +66,7 @@ export function useTasks(initialFilters = {}) {
       .then((data) => {
         if (active) {
           setTasks(data)
+          setError(null)
           setLoading(false)
         }
       })
@@ -77,7 +96,10 @@ export function useTasks(initialFilters = {}) {
   }, [filters])
 
   const createTask = async (payload) => {
-    const created = await apiCreateTask(payload)
+    const created = await apiCreateTask({
+      ...payload,
+      panel_term_id: payload.panel_term_id || activePanelTermId,
+    })
     await reloadTasks()
     return created
   }
@@ -103,6 +125,9 @@ export function useTasks(initialFilters = {}) {
     tasks,
     teams,
     panelTerms,
+    activePanelTerm,
+    activePanelTermId,
+    setSelectedPanelTermId,
     loading,
     error,
     filters,

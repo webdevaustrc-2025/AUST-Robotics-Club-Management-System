@@ -52,13 +52,19 @@ export async function setupIntegrationTest(prefix = 'it') {
       } finally {
         try {
           client.release()
-        } catch {}
+        } catch {
+          // Ignore release errors during teardown
+        }
         try {
           await server.close()
-        } catch {}
+        } catch {
+          // Ignore server close errors during teardown
+        }
         try {
           await pool.end()
-        } catch {}
+        } catch {
+          // Ignore pool shutdown errors during teardown
+        }
       }
     },
   }

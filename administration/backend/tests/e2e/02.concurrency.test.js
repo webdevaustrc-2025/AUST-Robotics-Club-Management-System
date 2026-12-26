@@ -27,7 +27,7 @@ describe('B4: Concurrency Verification (X3 parallel transitions)', () => {
   test('F6-T10: 10 parallel TODO→IN_PROGRESS — exactly 1 succeeds, 9 get 409 STATUS_UNCHANGED', async (t) => {
     if (ctx.skipped) return t.skip(ctx.reason)
 
-    const { world, httpClient, client, runId } = ctx
+    const { world, httpClient, client } = ctx
     const { activeTerm, teamA, actors } = world
     const DIRECTOR = actors.DIRECTOR
     const ASSIGNEE_A = actors.ASSIGNEE_A

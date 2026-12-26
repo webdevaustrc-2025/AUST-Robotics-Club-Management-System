@@ -11,11 +11,13 @@ describe('Task Service Unit & Invariant Tests', () => {
   })
 
   test('F4-T9: taskRepository.update allowlists columns and ignores hostile or non-allowlisted properties', async () => {
-    const executedQueries = []
-    const mockClient = {
-      async query(sql, params) {
-        executedQueries.push({ sql, params })
-        return { rows: [{ task_id: 1, task_title: 'Updated' }] }
+    const updateCalls = []
+    const mockDb = {
+      adm_tasks: {
+        async update(args) {
+          updateCalls.push(args)
+          return { task_id: 1n, task_title: args.data.task_title }
+        },
       },
     }
 
@@ -27,86 +29,82 @@ describe('Task Service Unit & Invariant Tests', () => {
       assigner_membership_id: 999,
       panel_term_id: 123,
       "task_title = 'x', status": 'pwned',
-      "admin = TRUE; --": 'bad',
+      'admin = TRUE; --': 'bad',
     }
 
-    await taskRepository.update(mockClient, 1, hostilePayload)
+    await taskRepository.update(mockDb, 1, hostilePayload)
 
-    assert.equal(executedQueries.length, 1)
-    const { sql, params } = executedQueries[0]
-
-    // Only task_title should be in the SET clause
-    assert.match(sql, /UPDATE adm_tasks\s+SET task_title = \$2\s+WHERE task_id = \$1/i)
-    assert.doesNotMatch(sql, /status/i)
-    assert.doesNotMatch(sql, /completed_at/i)
-    assert.doesNotMatch(sql, /assigner_membership_id/i)
-    assert.doesNotMatch(sql, /admin/i)
-    assert.deepEqual(params, [1, 'Safe Title'])
+    assert.equal(updateCalls.length, 1)
+    assert.deepEqual(updateCalls[0].where, { task_id: 1n })
+    assert.deepEqual(updateCalls[0].data, { task_title: 'Safe Title' })
   })
 
   test('F2-T13: createTask rolls back transaction if assignee insertion throws', async () => {
-    const queryLog = []
     let rolledBack = false
-    let released = false
+    let committed = false
 
-    const mockClient = {
-      async query(sql, params) {
-        queryLog.push(sql.trim().split('\n')[0].trim())
-        if (sql.includes('BEGIN')) return {}
-        if (sql.includes('ROLLBACK')) {
-          rolledBack = true
-          return {}
-        }
-        if (sql.includes('adm_panel_memberships m') && sql.includes('core_members mem')) {
-          // findActiveMembershipsForUser
-          return {
-            rows: [
+    const fakeTx = {
+      adm_panel_memberships: {
+        async findMany(args) {
+          // 1. findActiveMembershipsForUser
+          if (args.where?.member) {
+            return [
               {
-                panel_membership_id: 10,
-                member_id: 5,
-                position_id: 2,
-                hierarchy_level: 50,
-                can_assign_tasks: true,
-                status: 'ACTIVE',
-                ended_at: null,
+                panel_membership_id: 10n,
+                panel_term_id: 1n,
+                member_id: 5n,
+                position_id: 2n,
+                team_id: 1n,
+                position: {
+                  hierarchy_level: 50,
+                  can_assign_tasks: true,
+                  position_name: 'L1',
+                  position_key: 'K1',
+                },
+                member: { member_name: 'Actor' },
               },
-            ],
+            ]
           }
-        }
-        if (sql.includes('loadTargetsForAssignment') || sql.includes('ANY($1::bigint[])')) {
-          return {
-            rows: [
-              {
-                panel_membership_id: 20,
-                panel_term_id: 1,
-                member_id: 6,
-                rank: 10,
-                status: 'ACTIVE',
-                ended_at: null,
-                is_active: true,
-              },
-            ],
-          }
-        }
-        if (sql.includes('INSERT INTO adm_tasks')) {
-          return { rows: [{ task_id: 100 }] }
-        }
-        if (sql.includes('INSERT INTO adm_task_status_history')) {
-          return { rows: [{ task_status_history_id: 1 }] }
-        }
-        if (sql.includes('INSERT INTO adm_task_assignees')) {
-          throw new Error('Simulated DB error on assignee insert')
-        }
-        return { rows: [] }
+          // 2. loadTargetsForAssignment
+          return [
+            {
+              panel_membership_id: 20n,
+              panel_term_id: 1n,
+              member_id: 6n,
+              status: 'ACTIVE',
+              ended_at: null,
+              position: { hierarchy_level: 10 },
+            },
+          ]
+        },
       },
-      release() {
-        released = true
+      adm_tasks: {
+        async create() {
+          return { task_id: 100n }
+        },
+      },
+      adm_task_status_history: {
+        async create() {
+          return { task_status_history_id: 1n }
+        },
+      },
+      adm_task_assignees: {
+        async createMany() {
+          throw new Error('Simulated DB error on assignee insert')
+        },
       },
     }
 
-    const mockPool = {
-      async connect() {
-        return mockClient
+    const mockPrisma = {
+      async $transaction(fn) {
+        try {
+          const result = await fn(fakeTx)
+          committed = true
+          return result
+        } catch (err) {
+          rolledBack = true
+          throw err
+        }
       },
     }
 
@@ -122,7 +120,7 @@ describe('Task Service Unit & Invariant Tests', () => {
               panel_membership_ids: [20],
             },
           },
-          mockPool
+          mockPrisma
         )
       },
       {
@@ -131,63 +129,70 @@ describe('Task Service Unit & Invariant Tests', () => {
     )
 
     assert.equal(rolledBack, true, 'Transaction should have rolled back')
-    assert.equal(released, true, 'Client should have been released')
+    assert.equal(committed, false, 'Transaction should not have committed')
   })
 
   test('F6-T9: transitionTaskStatus rolls back status update if history insert throws', async () => {
     let rolledBack = false
-    let released = false
+    let committed = false
 
-    const mockClient = {
-      async query(sql, params) {
-        if (sql.includes('BEGIN')) return {}
-        if (sql.includes('ROLLBACK')) {
-          rolledBack = true
-          return {}
-        }
-        if (sql.includes('FOR UPDATE')) {
+    const fakeTx = {
+      adm_tasks: {
+        async findUnique() {
           return {
-            rows: [
-              {
-                task_id: 100,
-                status: 'TODO',
-                assigner_membership_id: 10,
-                panel_term_id: 1,
-                team_id: 1,
-              },
-            ],
+            task_id: 100n,
+            status: 'TODO',
+            assigner_membership_id: 10n,
+            panel_term_id: 1n,
+            team_id: 1n,
           }
-        }
-        if (sql.includes('findAssigneesForTask') || sql.includes('FROM adm_task_assignees')) {
-          return {
-            rows: [
-              {
-                task_assignee_id: 1,
-                panel_membership_id: 20,
-                member_id: 6,
-              },
-            ],
-          }
-        }
-        if (sql.includes('getUserMembershipIds') || (sql.includes('core_members mem') && sql.includes('mem.user_id = $1'))) {
-          return { rows: [{ panel_membership_id: 10 }] }
-        }
-        if (sql.includes('UPDATE adm_tasks')) {
-          return { rows: [{ task_id: 100, status: 'IN_PROGRESS' }] }
-        }
-        if (sql.includes('INSERT INTO adm_task_status_history')) {
-          throw new Error('Simulated DB failure on status history insert')
-        }
-        return { rows: [] }
+        },
+        async updateMany() {
+          return { count: 1 }
+        },
       },
-      release() {
-        released = true
+      adm_task_assignees: {
+        async findMany() {
+          return [
+            {
+              task_assignee_id: 1n,
+              task_id: 100n,
+              panel_membership_id: 20n,
+              assigned_by_user_id: 5n,
+              assigned_at: new Date(),
+              status: 'ASSIGNED',
+              panel_membership: {
+                team_id: 1n,
+                member: { member_id: 6n, member_name: 'Assignee', member_code: 'M006' },
+                position: { position_id: 3n, position_name: 'P3' },
+                team: { team_name: 'Team A' },
+              },
+            },
+          ]
+        },
+      },
+      adm_panel_memberships: {
+        async findMany() {
+          return [{ panel_membership_id: 10n }]
+        },
+      },
+      adm_task_status_history: {
+        async create() {
+          throw new Error('Simulated DB failure on status history insert')
+        },
       },
     }
 
-    const mockPool = {
-      async connect() {
-        return mockClient
+    const mockPrisma = {
+      async $transaction(fn) {
+        try {
+          const result = await fn(fakeTx)
+          committed = true
+          return result
+        } catch (err) {
+          rolledBack = true
+          throw err
+        }
       },
     }
 
@@ -201,7 +206,7 @@ describe('Task Service Unit & Invariant Tests', () => {
               to_status: 'IN_PROGRESS',
             },
           },
-          mockPool
+          mockPrisma
         )
       },
       {
@@ -210,6 +215,6 @@ describe('Task Service Unit & Invariant Tests', () => {
     )
 
     assert.equal(rolledBack, true, 'Transaction should have rolled back')
-    assert.equal(released, true, 'Client should have been released')
+    assert.equal(committed, false, 'Transaction should not have committed')
   })
 })

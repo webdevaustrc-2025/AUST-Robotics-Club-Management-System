@@ -12,12 +12,19 @@ function ConfirmDeleteModal({
   onConfirm,
   task = null,
   loading = false,
+  error = null,
 }) {
   if (!task) return null
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Confirm Task Deletion">
       <div className="flex flex-col gap-4">
+        {error && (
+          <div className="rounded-sm border border-danger/40 bg-danger/10 p-3 text-xs text-danger">
+            {error}
+          </div>
+        )}
+
         {/* Warning Banner */}
         <div className="flex items-start gap-3 rounded-sm border border-danger/30 bg-danger/10 p-3.5">
           <div className="grid size-9 shrink-0 place-items-center rounded-sm bg-danger/20 text-danger">
