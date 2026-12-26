@@ -1,9 +1,20 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Calendar, ClipboardList, MapPin, Users } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import {
+  ArrowRight,
+  Calendar,
+  CalendarClock,
+  ClipboardList,
+  MapPin,
+  Plus,
+  Users,
+} from 'lucide-react'
 import Badge from '../../../shared-features/frontend/components/Badge.jsx'
 import Button from '../../../shared-features/frontend/components/Button.jsx'
 import Loader from '../../../shared-features/frontend/components/Loader.jsx'
 import registrationFormService from '../services/registrationFormService.js'
+import eventOperationsService from '../services/eventOperationsService.js'
+import EventEditorModal from '../components/EventEditorModal.jsx'
 
 const STATUS_VARIANTS = {
   PUBLISHED: 'success',
@@ -11,19 +22,20 @@ const STATUS_VARIANTS = {
   OPEN: 'success',
   DRAFT: 'warning',
   CLOSED: 'neutral',
+  COMPLETED: 'neutral',
   CANCELLED: 'danger',
 }
 
 function EventList() {
+  const navigate = useNavigate()
   const [events, setEvents] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [createOpen, setCreateOpen] = useState(false)
 
   useEffect(() => {
     let active = true
     async function load() {
-      setLoading(true)
-      setError('')
       try {
         const data = await registrationFormService.listEvents()
         if (active) setEvents(data.events || [])
@@ -39,19 +51,29 @@ function EventList() {
     }
   }, [])
 
+  const handleCreateEvent = async (payload) => {
+    const res = await eventOperationsService.createEvent(payload)
+    if (res?.event?.event_id) {
+      navigate(`/events/${res.event.event_id}?tab=registration-form`)
+    }
+  }
+
   return (
     <section className="mx-auto max-w-6xl space-y-6">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="font-mono text-xs uppercase tracking-[0.12em] text-brand-400">
             Event Management
           </p>
           <h1 className="mt-1 font-display text-3xl font-semibold text-ink">Events</h1>
           <p className="mt-1 text-sm text-subtle">
-            Open an event to configure its dynamic registration form, preview questions, and review
-            submissions.
+            Create an event or open one to manage its registration form, sessions, staff, and
+            attendance.
           </p>
         </div>
+        <Button onClick={() => setCreateOpen(true)}>
+          <Plus size={16} /> Create Event
+        </Button>
       </header>
 
       {loading ? (
@@ -67,8 +89,11 @@ function EventList() {
         <div className="rounded-lg border border-dashed border-edge bg-surface-1/60 px-6 py-14 text-center">
           <p className="font-display text-lg font-medium text-ink">No events found</p>
           <p className="mt-1 text-sm text-subtle">
-            Events created in <code className="font-mono">evt_events</code> will appear here.
+            Create your first event to start configuring its registration form and sessions.
           </p>
+          <Button className="mt-5" onClick={() => setCreateOpen(true)}>
+            <Plus size={16} /> Create Event
+          </Button>
         </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
@@ -112,8 +137,12 @@ function EventList() {
                     {event.field_count === 1 ? '' : 's'} ({event.active_field_count} live)
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <Users size={13} /> {event.registration_count} registration
-                    {event.registration_count === 1 ? '' : 's'}
+                    <CalendarClock size={13} /> {event.session_count ?? 0} session
+                    {(event.session_count ?? 0) === 1 ? '' : 's'}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Users size={13} /> {event.staff_count ?? 0} staff •{' '}
+                    {event.registration_count} reg
                   </span>
                 </div>
               </div>
@@ -125,13 +154,22 @@ function EventList() {
                 <Button variant="secondary" size="sm" to={`/events/${event.event_id}`}>
                   Event Details
                 </Button>
-                <Button variant="ghost" size="sm" to={`/events/${event.event_id}/register`}>
-                  Public Form
+                <Button variant="ghost" size="sm" to={`/events/${event.event_id}?tab=attendance`}>
+                  Attendance
                 </Button>
               </div>
             </article>
           ))}
         </div>
+      )}
+
+      {createOpen && (
+        <EventEditorModal
+          key="list-create-event"
+          isOpen={createOpen}
+          onClose={() => setCreateOpen(false)}
+          onSave={handleCreateEvent}
+        />
       )}
     </section>
   )

@@ -1,11 +1,20 @@
 import { Router } from 'express'
 import * as ctrl from '../controllers/registrationFormController.js'
+import * as opsCtrl from '../controllers/operationsController.js'
 
 const router = Router()
 
-// Events listing & details
+// NOTE(shared-auth): Global authentication/RBAC middleware will be attached here
+// once Shared/Core implements the central auth & permission layer.
+
+// Events listing, creation, details & update
 router.get('/', ctrl.listEvents)
+router.post('/', opsCtrl.createEvent)
 router.get('/:eventId', ctrl.getEvent)
+router.put('/:eventId', opsCtrl.updateEvent)
+
+// Event segments lookup (read-only)
+router.get('/:eventId/segments', opsCtrl.listSegments)
 
 // Dynamic registration form builder (admin)
 router.get('/:eventId/registration-form', ctrl.getRegistrationForm)
@@ -26,5 +35,24 @@ router.delete('/:eventId/registration-form/fields/:fieldId/options/:optionId', c
 router.get('/:eventId/registration-form/public', ctrl.getPublicRegistrationForm)
 router.post('/:eventId/registrations', ctrl.submitRegistration)
 router.get('/:eventId/registration-answers', ctrl.listRegistrationsWithAnswers)
+
+// Event sessions CRUD (evt_event_sessions)
+router.get('/:eventId/sessions', opsCtrl.listSessions)
+router.post('/:eventId/sessions', opsCtrl.createSession)
+router.put('/:eventId/sessions/:sessionId', opsCtrl.updateSession)
+router.patch('/:eventId/sessions/:sessionId/status', opsCtrl.setSessionStatus)
+router.delete('/:eventId/sessions/:sessionId', opsCtrl.deleteSession)
+
+// Event staff assignment (evt_event_staff)
+router.get('/:eventId/staff', opsCtrl.listStaff)
+router.get('/:eventId/staff/options', opsCtrl.getStaffOptions)
+router.post('/:eventId/staff', opsCtrl.assignStaff)
+router.patch('/:eventId/staff/:eventStaffId/status', opsCtrl.setStaffStatus)
+
+// Event attendance / check-in / check-out (evt_attendance)
+router.get('/:eventId/sessions/:sessionId/attendance', opsCtrl.getSessionAttendance)
+router.post('/:eventId/sessions/:sessionId/attendance/check-in', opsCtrl.checkIn)
+router.post('/:eventId/sessions/:sessionId/attendance/check-out', opsCtrl.checkOut)
+router.put('/:eventId/sessions/:sessionId/attendance/:registrationId', opsCtrl.setAttendanceStatus)
 
 export default router

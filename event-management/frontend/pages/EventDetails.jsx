@@ -3,24 +3,36 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   Calendar,
+  CalendarClock,
   ClipboardList,
+  Edit3,
   ExternalLink,
   Inbox,
   LayoutDashboard,
   MapPin,
+  Shield,
+  UserCheck,
   Users,
 } from 'lucide-react'
 import Badge from '../../../shared-features/frontend/components/Badge.jsx'
 import Button from '../../../shared-features/frontend/components/Button.jsx'
 import Loader from '../../../shared-features/frontend/components/Loader.jsx'
 import registrationFormService from '../services/registrationFormService.js'
+import eventOperationsService from '../services/eventOperationsService.js'
 import RegistrationFormBuilder from '../components/RegistrationFormBuilder.jsx'
 import RegistrationSubmissionsPanel from '../components/RegistrationSubmissionsPanel.jsx'
+import SessionsPanel from '../components/SessionsPanel.jsx'
+import StaffAssignmentPanel from '../components/StaffAssignmentPanel.jsx'
+import AttendancePanel from '../components/AttendancePanel.jsx'
+import EventEditorModal from '../components/EventEditorModal.jsx'
 
 const TABS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'registration-form', label: 'Registration Form', icon: ClipboardList },
   { id: 'submissions', label: 'Submissions', icon: Inbox },
+  { id: 'sessions', label: 'Sessions', icon: CalendarClock },
+  { id: 'staff', label: 'Staff', icon: Shield },
+  { id: 'attendance', label: 'Attendance', icon: UserCheck },
 ]
 
 const STATUS_VARIANTS = {
@@ -29,6 +41,7 @@ const STATUS_VARIANTS = {
   OPEN: 'success',
   DRAFT: 'warning',
   CLOSED: 'neutral',
+  COMPLETED: 'neutral',
   CANCELLED: 'danger',
 }
 
@@ -38,11 +51,15 @@ function EventDetails() {
   const activeTab = TABS.some((t) => t.id === searchParams.get('tab'))
     ? searchParams.get('tab')
     : 'overview'
+  const sessionParam = searchParams.get('session') || ''
 
   const [event, setEvent] = useState(null)
   const [fieldCount, setFieldCount] = useState(0)
+  const [sessionCount, setSessionCount] = useState(0)
+  const [staffCount, setStaffCount] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [editOpen, setEditOpen] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -52,6 +69,8 @@ function EventDetails() {
         if (!active) return
         setEvent(data.event)
         setFieldCount(data.event?.field_count || 0)
+        setSessionCount(data.event?.session_count || 0)
+        setStaffCount(data.event?.staff_count || 0)
         setError('')
       } catch (err) {
         if (active) setError(err.message || 'Unable to load event details.')
@@ -65,10 +84,22 @@ function EventDetails() {
     }
   }, [eventId])
 
-  const selectTab = (tabId) => {
+  const selectTab = (tabId, extraParams = {}) => {
     const next = new URLSearchParams(searchParams)
     next.set('tab', tabId)
+    if (extraParams.session) {
+      next.set('session', String(extraParams.session))
+    } else if (tabId !== 'attendance') {
+      next.delete('session')
+    }
     setSearchParams(next, { replace: true })
+  }
+
+  const handleSaveEvent = async (payload) => {
+    const res = await eventOperationsService.updateEvent(eventId, payload)
+    if (res?.event) {
+      setEvent(res.event)
+    }
   }
 
   if (loading) {
@@ -121,9 +152,14 @@ function EventDetails() {
               <p className="mt-1.5 max-w-2xl text-sm text-subtle">{event.description}</p>
             )}
           </div>
-          <Button variant="secondary" size="sm" to={`/events/${eventId}/register`}>
-            <ExternalLink size={14} /> Participant Form
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" size="sm" onClick={() => setEditOpen(true)}>
+              <Edit3 size={14} /> Edit Event
+            </Button>
+            <Button variant="secondary" size="sm" to={`/events/${eventId}/register`}>
+              <ExternalLink size={14} /> Participant Form
+            </Button>
+          </div>
         </header>
       </div>
 
@@ -136,6 +172,16 @@ function EventDetails() {
         {TABS.map((tab) => {
           const Icon = tab.icon
           const selected = activeTab === tab.id
+          const badgeValue =
+            tab.id === 'registration-form'
+              ? fieldCount
+              : tab.id === 'submissions'
+                ? event.registration_count
+                : tab.id === 'sessions'
+                  ? sessionCount
+                  : tab.id === 'staff'
+                    ? staffCount
+                    : null
           return (
             <button
               key={tab.id}
@@ -151,14 +197,9 @@ function EventDetails() {
             >
               <Icon size={15} />
               <span>{tab.label}</span>
-              {tab.id === 'registration-form' && (
+              {badgeValue !== null && (
                 <span className="rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[10px] text-muted">
-                  {fieldCount}
-                </span>
-              )}
-              {tab.id === 'submissions' && (
-                <span className="rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[10px] text-muted">
-                  {event.registration_count}
+                  {badgeValue}
                 </span>
               )}
             </button>
@@ -169,7 +210,7 @@ function EventDetails() {
       {/* Tab Content */}
       {activeTab === 'overview' && (
         <div className="space-y-5">
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-lg border border-edge bg-surface-1 p-5">
               <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-subtle">
                 Configured Fields
@@ -200,10 +241,29 @@ function EventDetails() {
             </div>
             <div className="rounded-lg border border-edge bg-surface-1 p-5">
               <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-subtle">
-                Event Status
+                Sessions
               </p>
-              <p className="mt-2 font-display text-2xl font-semibold text-ink">{event.status}</p>
-              <p className="mt-2 text-xs text-subtle">Event ID #{event.event_id}</p>
+              <p className="mt-2 font-display text-3xl font-semibold text-ink">{sessionCount}</p>
+              <button
+                type="button"
+                onClick={() => selectTab('sessions')}
+                className="mt-2 text-xs font-medium text-brand-400 hover:text-brand-300"
+              >
+                Manage Sessions →
+              </button>
+            </div>
+            <div className="rounded-lg border border-edge bg-surface-1 p-5">
+              <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-subtle">
+                Active Staff
+              </p>
+              <p className="mt-2 font-display text-3xl font-semibold text-ink">{staffCount}</p>
+              <button
+                type="button"
+                onClick={() => selectTab('staff')}
+                className="mt-2 text-xs font-medium text-brand-400 hover:text-brand-300"
+              >
+                Assign Staff →
+              </button>
             </div>
           </div>
 
@@ -223,6 +283,7 @@ function EventDetails() {
                   <dt className="text-xs text-subtle">Schedule</dt>
                   <dd className="text-sm text-ink">
                     {event.start_at ? new Date(event.start_at).toLocaleString() : 'TBD'}
+                    {event.end_at ? ` → ${new Date(event.end_at).toLocaleString()}` : ''}
                   </dd>
                 </div>
               </div>
@@ -232,6 +293,20 @@ function EventDetails() {
                   <dt className="text-xs text-subtle">Organizer Reference</dt>
                   <dd className="text-sm text-ink">
                     {event.organizer_reference || 'Not specified'}
+                  </dd>
+                </div>
+              </div>
+              <div className="flex items-start gap-3">
+                <ClipboardList size={16} className="mt-0.5 text-subtle" />
+                <div>
+                  <dt className="text-xs text-subtle">Registration Window</dt>
+                  <dd className="text-sm text-ink">
+                    {event.registration_open_at
+                      ? new Date(event.registration_open_at).toLocaleString()
+                      : 'Always open'}
+                    {event.registration_close_at
+                      ? ` → ${new Date(event.registration_close_at).toLocaleString()}`
+                      : ''}
                   </dd>
                 </div>
               </div>
@@ -248,6 +323,36 @@ function EventDetails() {
       )}
 
       {activeTab === 'submissions' && <RegistrationSubmissionsPanel eventId={eventId} />}
+
+      {activeTab === 'sessions' && (
+        <SessionsPanel
+          eventId={eventId}
+          onSessionsChange={setSessionCount}
+          onOpenAttendance={(sessionId) => selectTab('attendance', { session: sessionId })}
+        />
+      )}
+
+      {activeTab === 'staff' && (
+        <StaffAssignmentPanel eventId={eventId} onStaffChange={setStaffCount} />
+      )}
+
+      {activeTab === 'attendance' && (
+        <AttendancePanel
+          eventId={eventId}
+          initialSessionId={sessionParam}
+          onGoToSessions={() => selectTab('sessions')}
+        />
+      )}
+
+      {editOpen && (
+        <EventEditorModal
+          key={`edit-event-${event.event_id}`}
+          isOpen={editOpen}
+          event={event}
+          onClose={() => setEditOpen(false)}
+          onSave={handleSaveEvent}
+        />
+      )}
     </section>
   )
 }

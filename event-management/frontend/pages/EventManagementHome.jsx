@@ -1,20 +1,25 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   ArrowRight,
   Award,
   Calendar,
+  CalendarClock,
   ClipboardList,
   Layers,
+  Plus,
   QrCode,
   Trophy,
   UserCheck,
+  Users,
 } from 'lucide-react'
 import Badge from '../../../shared-features/frontend/components/Badge.jsx'
 import Button from '../../../shared-features/frontend/components/Button.jsx'
 import Loader from '../../../shared-features/frontend/components/Loader.jsx'
 import Reveal from '../../../shared-features/frontend/components/Reveal.jsx'
 import registrationFormService from '../services/registrationFormService.js'
+import eventOperationsService from '../services/eventOperationsService.js'
+import EventEditorModal from '../components/EventEditorModal.jsx'
 
 const CAPABILITIES = [
   {
@@ -26,6 +31,14 @@ const CAPABILITIES = [
     cta: 'Open Form Builder',
   },
   {
+    icon: UserCheck,
+    name: 'Sessions, Staff & Attendance',
+    hint: 'Event session CRUD, staff role assignment, and per-session check-in/check-out.',
+    implemented: true,
+    to: '/events',
+    cta: 'Open Events',
+  },
+  {
     icon: Layers,
     name: 'Event Segments',
     hint: 'Multiple competition categories per event.',
@@ -35,12 +48,6 @@ const CAPABILITIES = [
     icon: QrCode,
     name: 'QR Services',
     hint: 'One participant code for authorized services.',
-    implemented: false,
-  },
-  {
-    icon: UserCheck,
-    name: 'Attendance',
-    hint: 'Session check-in and check-out tracking.',
     implemented: false,
   },
   {
@@ -58,9 +65,11 @@ const CAPABILITIES = [
 ]
 
 function EventManagementHome() {
+  const navigate = useNavigate()
   const [events, setEvents] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [createOpen, setCreateOpen] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -80,6 +89,13 @@ function EventManagementHome() {
     }
   }, [])
 
+  const handleCreateEvent = async (payload) => {
+    const res = await eventOperationsService.createEvent(payload)
+    if (res?.event?.event_id) {
+      navigate(`/events/${res.event.event_id}?tab=registration-form`)
+    }
+  }
+
   return (
     <div className="space-y-10">
       <header className="flex flex-wrap items-start justify-between gap-5 border-b border-edge-subtle pb-6">
@@ -91,24 +107,29 @@ function EventManagementHome() {
             Participant &amp; Event Operations
           </h1>
           <p className="text-[1.0625rem] text-muted">
-            Manage events, configure dynamic per-event registration forms, preview questions, and
-            inspect submitted participant answers.
+            Create events, configure dynamic registration forms, schedule sessions, assign event
+            staff, and record participant attendance.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <Button to="/events">
+          <Button variant="secondary" to="/events">
             <Calendar size={16} /> View Events
+          </Button>
+          <Button onClick={() => setCreateOpen(true)}>
+            <Plus size={16} /> Create Event
           </Button>
         </div>
       </header>
 
-      {/* Quick access to Events & Registration Form Builder */}
+      {/* Quick access to Events & Operations */}
       <section className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 className="text-xl">Events &amp; Registration Forms</h2>
+            <h2 className="text-xl">Events &amp; Operations</h2>
             <p className="mt-1 text-sm text-subtle">
-              Select an event to open <span className="text-muted">Event Details → Registration Form</span>.
+              Select an event to manage its <span className="text-muted">Registration Form</span>,{' '}
+              <span className="text-muted">Sessions</span>, <span className="text-muted">Staff</span>,
+              and <span className="text-muted">Attendance</span>.
             </p>
           </div>
           <Link
@@ -132,9 +153,11 @@ function EventManagementHome() {
           <div className="rounded-lg border border-dashed border-edge bg-surface-1/60 px-6 py-10 text-center">
             <p className="font-display text-base font-medium text-ink">No events found</p>
             <p className="mt-1 text-sm text-subtle">
-              Add an event in <code className="font-mono">evt_events</code> to configure its
-              registration form.
+              Create your first event to build its registration form, sessions, and staff roster.
             </p>
+            <Button className="mt-4" size="sm" onClick={() => setCreateOpen(true)}>
+              <Plus size={15} /> Create Event
+            </Button>
           </div>
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
@@ -150,21 +173,29 @@ function EventManagementHome() {
                       {event.status}
                     </Badge>
                   </div>
-                  <p className="text-xs text-subtle">
-                    {event.field_count} field{event.field_count === 1 ? '' : 's'} ({event.active_field_count}{' '}
-                    live) • {event.registration_count} submission
-                    {event.registration_count === 1 ? '' : 's'}
-                  </p>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-subtle">
+                    <span className="inline-flex items-center gap-1">
+                      <ClipboardList size={12} /> {event.field_count} field
+                      {event.field_count === 1 ? '' : 's'}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <CalendarClock size={12} /> {event.session_count ?? 0} session
+                      {(event.session_count ?? 0) === 1 ? '' : 's'}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <Users size={12} /> {event.staff_count ?? 0} staff
+                    </span>
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 border-t border-edge-subtle pt-3">
                   <Button size="sm" to={`/events/${event.event_id}?tab=registration-form`}>
                     Registration Form <ArrowRight size={14} />
                   </Button>
-                  <Button variant="secondary" size="sm" to={`/events/${event.event_id}`}>
-                    Details
+                  <Button variant="secondary" size="sm" to={`/events/${event.event_id}?tab=sessions`}>
+                    Sessions
                   </Button>
-                  <Button variant="ghost" size="sm" to={`/events/${event.event_id}/register`}>
-                    Public Form
+                  <Button variant="ghost" size="sm" to={`/events/${event.event_id}?tab=attendance`}>
+                    Attendance
                   </Button>
                 </div>
               </div>
@@ -237,6 +268,15 @@ function EventManagementHome() {
           })}
         </ul>
       </section>
+
+      {createOpen && (
+        <EventEditorModal
+          key="home-create-event"
+          isOpen={createOpen}
+          onClose={() => setCreateOpen(false)}
+          onSave={handleCreateEvent}
+        />
+      )}
     </div>
   )
 }
