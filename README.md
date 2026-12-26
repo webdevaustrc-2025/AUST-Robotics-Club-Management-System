@@ -63,11 +63,10 @@ cp .env.example .env
 
 ### Running
 
-Run the frontend and backend in two terminals:
+One command starts both:
 
 ```bash
-npm run dev          # frontend  -> http://localhost:5173
-npm run server:dev   # backend   -> http://localhost:5000
+npm run dev   # frontend -> http://localhost:5173, backend -> http://localhost:5000
 ```
 
 ---
@@ -76,7 +75,8 @@ npm run server:dev   # backend   -> http://localhost:5000
 
 | Command | Description |
 | --- | --- |
-| `npm run dev` | Start the Vite dev server |
+| `npm run dev` | Start the frontend and backend |
+| `npm run dev:client` | Start only the Vite dev server |
 | `npm run build` | Production build |
 | `npm run preview` | Preview the production build |
 | `npm run lint` | Run ESLint |

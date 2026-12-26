@@ -1,7 +1,7 @@
+import env from './config/env.js'
 import express from 'express'
 import cors from 'cors'
 import routes from './routes.js'
-import env from './config/env.js'
 
 const app = express()
 
