@@ -59,8 +59,10 @@ const CAPABILITIES = [
   {
     icon: Award,
     name: 'Certificates',
-    hint: 'Eligibility and participant certificate issuing.',
-    implemented: false,
+    hint: 'Eligibility evaluation, certificate records, and recipient/event snapshots.',
+    implemented: true,
+    to: '/events',
+    cta: 'Manage Certificates',
   },
 ]
 
@@ -88,6 +90,8 @@ function EventManagementHome() {
       active = false
     }
   }, [])
+
+  const firstEventId = events[0]?.event_id
 
   const handleCreateEvent = async (payload) => {
     const res = await eventOperationsService.createEvent(payload)
@@ -197,6 +201,9 @@ function EventManagementHome() {
                   <Button variant="ghost" size="sm" to={`/events/${event.event_id}?tab=attendance`}>
                     Attendance
                   </Button>
+                  <Button variant="ghost" size="sm" to={`/events/${event.event_id}?tab=certificates`}>
+                    Certificates
+                  </Button>
                 </div>
               </div>
             ))}
@@ -214,6 +221,14 @@ function EventManagementHome() {
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {CAPABILITIES.map((feature, index) => {
             const Icon = feature.icon
+            const target =
+              feature.name === 'Certificates' && firstEventId
+                ? `/events/${firstEventId}?tab=certificates`
+                : feature.name === 'Sessions, Staff & Attendance' && firstEventId
+                  ? `/events/${firstEventId}?tab=sessions`
+                  : feature.name === 'Registration' && firstEventId
+                    ? `/events/${firstEventId}?tab=registration-form`
+                    : feature.to
             if (feature.implemented) {
               return (
                 <Reveal
@@ -236,7 +251,7 @@ function EventManagementHome() {
                   <h3 className="text-[1.0625rem] text-ink">{feature.name}</h3>
                   <p className="text-sm text-subtle">{feature.hint}</p>
                   <Link
-                    to={feature.to}
+                    to={target}
                     className="mt-auto inline-flex items-center gap-1.5 border-t border-edge-subtle pt-3 font-mono text-xs uppercase tracking-[0.1em] text-brand-400 hover:text-brand-300"
                   >
                     {feature.cta} <ArrowRight size={13} />

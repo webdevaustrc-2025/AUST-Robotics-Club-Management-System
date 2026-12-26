@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
+  Award,
   Calendar,
   CalendarClock,
   ClipboardList,
@@ -24,6 +25,7 @@ import RegistrationSubmissionsPanel from '../components/RegistrationSubmissionsP
 import SessionsPanel from '../components/SessionsPanel.jsx'
 import StaffAssignmentPanel from '../components/StaffAssignmentPanel.jsx'
 import AttendancePanel from '../components/AttendancePanel.jsx'
+import CertificatesPanel from '../components/CertificatesPanel.jsx'
 import EventEditorModal from '../components/EventEditorModal.jsx'
 
 const TABS = [
@@ -33,6 +35,7 @@ const TABS = [
   { id: 'sessions', label: 'Sessions', icon: CalendarClock },
   { id: 'staff', label: 'Staff', icon: Shield },
   { id: 'attendance', label: 'Attendance', icon: UserCheck },
+  { id: 'certificates', label: 'Certificates', icon: Award },
 ]
 
 const STATUS_VARIANTS = {
@@ -343,6 +346,8 @@ function EventDetails() {
           onGoToSessions={() => selectTab('sessions')}
         />
       )}
+
+      {activeTab === 'certificates' && <CertificatesPanel eventId={eventId} />}
 
       {editOpen && (
         <EventEditorModal

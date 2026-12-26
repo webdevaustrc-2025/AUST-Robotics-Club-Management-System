@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import * as ctrl from '../controllers/registrationFormController.js'
 import * as opsCtrl from '../controllers/operationsController.js'
+import * as certCtrl from '../controllers/certificateController.js'
 
 const router = Router()
 
@@ -54,5 +55,17 @@ router.get('/:eventId/sessions/:sessionId/attendance', opsCtrl.getSessionAttenda
 router.post('/:eventId/sessions/:sessionId/attendance/check-in', opsCtrl.checkIn)
 router.post('/:eventId/sessions/:sessionId/attendance/check-out', opsCtrl.checkOut)
 router.put('/:eventId/sessions/:sessionId/attendance/:registrationId', opsCtrl.setAttendanceStatus)
+
+// Certificate eligibility & business records (evt_certificate_eligibility, evt_certificates)
+router.get('/:eventId/certificates/eligibility', certCtrl.getEligibilityOverview)
+router.post('/:eventId/certificates/eligibility/evaluate', certCtrl.evaluateEventEligibility)
+router.post('/:eventId/certificates/eligibility', certCtrl.saveEligibility)
+router.get('/:eventId/certificates', certCtrl.listCertificates)
+router.post('/:eventId/certificates', certCtrl.issueCertificate)
+router.patch('/:eventId/certificates/:certificateId/status', certCtrl.setCertificateStatus)
+router.get('/:eventId/certificates/:certificateId/download', certCtrl.getCertificateDownload)
+
+// Participant portal certificate lookup
+router.get('/:eventId/portal/certificates', certCtrl.getPortalCertificates)
 
 export default router

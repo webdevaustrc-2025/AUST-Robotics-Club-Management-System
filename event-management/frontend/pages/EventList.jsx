@@ -157,6 +157,9 @@ function EventList() {
                 <Button variant="ghost" size="sm" to={`/events/${event.event_id}?tab=attendance`}>
                   Attendance
                 </Button>
+                <Button variant="ghost" size="sm" to={`/events/${event.event_id}?tab=certificates`}>
+                  Certificates
+                </Button>
               </div>
             </article>
           ))}
